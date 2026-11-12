@@ -147,6 +147,9 @@ export default function CIFGenerationPage() {
   const [generated, setGenerated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [elapsedTime, setElapsedTime] = useState<number | null>(null);
+  const [traceSteps, setTraceSteps] = useState<Array<{ step: string; status: string; ms?: number; code?: string | null; message?: string }>>([]);
+  const [resultRepresentation, setResultRepresentation] = useState<string | null>(null);
+  const [resultIsOrdered, setResultIsOrdered] = useState<boolean | null>(null);
   const [liveSeconds, setLiveSeconds] = useState("0.00");
   const timerRef = useRef<any>(null);
   const startTimeRef = useRef<number>(0);
@@ -354,6 +357,7 @@ export default function CIFGenerationPage() {
     if (!formula.trim()) return;
 
     setGenerating(true);
+    setTraceSteps([]);
     setError(null);
     setGenerated(false);
     startTimeRef.current = performance.now();
@@ -408,6 +412,7 @@ export default function CIFGenerationPage() {
       }
 
       const data = await res.json();
+      setTraceSteps(Array.isArray(data.trace) ? data.trace : []);
       if (!data.success || !data.cif_string) {
         throw new Error(
           data.notes || "Pipeline was unable to generate a valid CIF structure for this composition."
@@ -420,6 +425,8 @@ export default function CIFGenerationPage() {
       setResultRetrievedFrom(data.retrieved_from || "CrystaLLM & Relaxation Pipeline");
       setElapsedTime(data.total_elapsed_seconds ?? parseFloat(totalSec));
       setLatticeMetrics(parseLatticeFromCIF(data.cif_string));
+      setResultRepresentation(data.representation || null);
+      setResultIsOrdered(typeof data.is_ordered === "boolean" ? data.is_ordered : null);
       setGenerated(true);
     } catch (err: any) {
       clearInterval(timerRef.current);
@@ -977,9 +984,71 @@ export default function CIFGenerationPage() {
             </div>
           )}
 
+          {/* Pipeline trace stepper (P1) — real per-stage timings + error codes */}
+          {traceSteps.length > 0 && (
+            <div className="bg-white rounded-[2.5rem] p-6 sm:p-8 shadow-card border border-[#EFE5DC]">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-accent font-headline mb-4">
+                <Layers size={14} /> Pipeline Trace
+              </div>
+              <div className="space-y-0">
+                {traceSteps.map((s, i) => (
+                  <div key={i} className="flex items-start gap-3">
+                    <div className="flex flex-col items-center">
+                      {s.status === "ok" ? (
+                        <CheckCircle2 size={16} className="text-emerald-600 mt-0.5" />
+                      ) : s.status === "warn" ? (
+                        <AlertCircle size={16} className="text-amber-500 mt-0.5" />
+                      ) : (
+                        <AlertCircle size={16} className="text-red-500 mt-0.5" />
+                      )}
+                      {i < traceSteps.length - 1 && <div className="w-px h-5 bg-[#EFE5DC]" />}
+                    </div>
+                    <div className="pb-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-bold text-[#1E2227]">{s.step}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                          s.status === "ok" ? "bg-emerald-50 text-emerald-700"
+                          : s.status === "warn" ? "bg-amber-50 text-amber-700"
+                          : "bg-red-50 text-red-700"}`}>
+                          {s.status}
+                        </span>
+                        {typeof s.ms === "number" && s.ms > 0 && (
+                          <span className="text-[10px] font-mono text-[#8C929C]">{s.ms.toFixed(1)} ms</span>
+                        )}
+                        {s.code && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-red-50 text-red-700 font-mono">{s.code}</span>
+                        )}
+                      </div>
+                      {s.message && (
+                        <div className="text-[11px] text-[#6C737E] mt-0.5 break-words">{s.message}</div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Generated Result Card */}
           {generated && cifString && (
             <div className="bg-white rounded-[2.5rem] p-6 sm:p-8 shadow-card border border-[#EFE5DC] space-y-6">
+              {/* P5 representation badge */}
+              {(resultRepresentation || resultIsOrdered === false) && (
+                <div className="flex items-center gap-2 -mb-4">
+                  <span
+                    title={resultIsOrdered === false
+                      ? "Average (VCA) structure with fractional occupancies — property prediction is disabled for this output"
+                      : "Ordered structure with integer occupancies — safe for property prediction"}
+                    className={`text-[10px] px-2 py-1 rounded-full font-mono font-bold ${
+                      resultIsOrdered === false
+                        ? "bg-amber-50 text-amber-700"
+                        : "bg-emerald-50 text-emerald-700"}`}>
+                    {resultRepresentation === "VCA" || resultIsOrdered === false
+                      ? "VCA (average structure)"
+                      : "Ordered (relaxed)"}
+                  </span>
+                </div>
+              )}
               {/* Result Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F2E7DC]">
                 <div>

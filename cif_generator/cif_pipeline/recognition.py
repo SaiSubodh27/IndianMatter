@@ -38,6 +38,89 @@ from .user_interaction import AskUserFn
 
 log = logging.getLogger("cif_pipeline.recognition")
 
+# --- Optional LLM second-level checker --------------------------------------
+#
+# Stage 0 is rule-based and deterministic. When every rule fails (unknown
+# abbreviation, unusual mineral name, messy phrasing), an LLM can act as the
+# LAST automatic resolver before we bother the user. It is strictly a
+# *checker/fallback*: its answer must pass the same _try_parse gate
+# (parseable, real elements only) as everything else, so a hallucinated
+# formula can never enter the pipeline. Disabled entirely when LLM_API_BASE
+# is unset in .env — CLI/offline runs stay deterministic and dependency-free.
+#
+# .env options:
+#   LLM_API_BASE=http://localhost:11434      (local Ollama, free, no internet)
+#   LLM_MODEL=llama3.2
+#   LLM_API_BASE=https://api.openai.com/v1   (any OpenAI-compatible endpoint)
+#   LLM_API_KEY=sk-...
+#   LLM_MODEL=gpt-4o-mini
+
+_LLM_PROMPT = (
+    "You convert messy materials-science input into a clean chemical formula.\n"
+    "Rules: reply with ONLY the formula (e.g. La0.7Sr0.3MnO3), no explanation,\n"
+    "no markdown. Expand acronyms (LSMO -> La0.7Sr0.3MnO3) and mineral names\n"
+    "(hematite -> Fe2O3). If the text does not name a specific compound,\n"
+    "reply exactly: UNKNOWN\n\nInput: {text}\nFormula:"
+)
+
+
+def _llm_resolve_formula(text: str) -> Optional[str]:
+    """Ask the configured LLM for the formula hidden in `text`.
+
+    Returns the formula string or None (disabled / unreachable / refused /
+    not parseable). Never raises, never blocks for long (12 s budget).
+    """
+    import os as _os
+    import requests as _requests
+
+    base = (_os.getenv("LLM_API_BASE") or "").strip().rstrip("/")
+    model = (_os.getenv("LLM_MODEL") or "").strip()
+    api_key = (_os.getenv("LLM_API_KEY") or "").strip()
+    if not base or not model:
+        return None  # feature disabled — rule-based pipeline unchanged
+
+    prompt = _LLM_PROMPT.format(text=text.strip())
+    try:
+        if "localhost:11434" in base or base.endswith(":11434"):
+            # Ollama native API
+            resp = _requests.post(
+                f"{base}/api/generate",
+                json={"model": model, "prompt": prompt, "stream": False},
+                timeout=12,
+            )
+            content = resp.json().get("response", "")
+        else:
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            resp = _requests.post(
+                f"{base}/chat/completions",
+                headers=headers,
+                json={
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.0,
+                    "max_tokens": 1000,  # reasoning models (gpt-oss) burn tokens on hidden thinking
+                },
+                timeout=12,
+            )
+            payload = resp.json()
+            choice = payload["choices"][0]
+            if choice.get("finish_reason") == "length":
+                # truncated mid-answer — a partial formula is worse than none
+                log.debug("[LLM] recognition fallback output truncated; discarding")
+                return None
+            content = choice["message"]["content"]
+    except Exception as err:
+        log.debug(f"[LLM] recognition fallback unavailable: {err}")
+        return None
+
+    candidate = (content or "").strip().strip("`\"' ")
+    if not candidate or candidate.upper().startswith("UNKNOWN") or len(candidate) > 80:
+        return None
+    # Same validity gate as every other strategy: parseable + real elements.
+    return candidate if _try_parse(candidate) else None
+
 # --- Unicode digit normalization -------------------------------------------
 _SUBSCRIPT_DIGITS = "₀₁₂₃₄₅₆₇₈₉"
 _SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
@@ -291,13 +374,18 @@ def recognize_compound_formula(
 ) -> RecognitionResult:
     """Main entry point for Stage 0 (Compound Recognition).
     Tries in order of specificity:
-      1. Direct parse
-      2. Cleaned parse (Unicode digits, hydrates, state annotations)
-      3. Resolution of '1-x / x=' algebraic notation
-      4. Extraction of formula substring from conversational sentences
-      5. Abbreviation lookup (LSMO, YBCO, etc.)
-      6. Intelligent case-normalization (e.g. limno4 -> LiMnO4)
-      7. Ask user for correction if interactive callback is provided
+      1. Explicit molecular mapping table (co2 -> CO2, not cobalt dimer)
+      2. Abbreviation lookup (LSMO, YBCO, etc.)
+      3. All-caps case normalization before trusting a parse
+      4. Direct parse
+      5. Cleaned parse (Unicode digits, hydrates, state annotations)
+      6. Resolution of '1-x / x=' algebraic notation
+      7. Extraction of formula substring from conversational sentences
+         (BEFORE name lookup — an embedded explicit formula outranks a
+          generic name word like "perovskite")
+      8. Mineral / common name lookup (hematite, table salt, ...)
+      9. Intelligent case-normalization (e.g. limno4 -> LiMnO4)
+      10. Ask user for correction if interactive callback is provided
     """
     raw_input = (raw_input or "").strip()
     warnings: List[str] = []
@@ -371,23 +459,6 @@ def recognize_compound_formula(
                 warnings=warnings,
             )
 
-    # 2. Mineral / common name lookup, BEFORE the direct parse.
-    # "hematite" and "table salt" contain no formula-shaped substring, so the
-    # extraction step further down can never rescue them; and "rutile" alone
-    # would otherwise fail entirely. A name is an unambiguous statement of
-    # intent, so it outranks guessing from character patterns.
-    name_resolved = lookup_common_name(raw_input)
-    if name_resolved and _try_parse(name_resolved):
-        warnings.append(f"resolved common name '{raw_input}' to '{name_resolved}'")
-        return RecognitionResult(
-            raw_input=raw_input,
-            cleaned_input=raw_input,
-            resolved_formula=name_resolved,
-            method="common_name",
-            success=True,
-            warnings=warnings,
-        )
-
     # 3. Direct parse
     if _try_parse(raw_input):
         return RecognitionResult(
@@ -456,6 +527,25 @@ def recognize_compound_formula(
     if candidates:
         warnings.append(f"extracted candidate(s) {candidates} did not parse")
 
+    # 5. Mineral / common name lookup — AFTER formula extraction.
+    # "hematite" and "table salt" contain no formula-shaped substring, so the
+    # extraction step above can never rescue them, and a bare name is an
+    # unambiguous statement of intent. But when the user embeds an explicit
+    # formula in a sentence (e.g. "La0.7Sr0.3MnO3 perovskite"), the formula is
+    # the more specific statement of intent and must win over a generic name
+    # word ("perovskite" -> CaTiO3) — hence extraction runs first.
+    name_resolved = lookup_common_name(raw_input)
+    if name_resolved and _try_parse(name_resolved):
+        warnings.append(f"resolved common name '{raw_input}' to '{name_resolved}'")
+        return RecognitionResult(
+            raw_input=raw_input,
+            cleaned_input=cleaned,
+            resolved_formula=name_resolved,
+            method="common_name",
+            success=True,
+            warnings=warnings,
+        )
+
     # 6. Intelligent case-normalization
     case_cand = _try_case_normalization(cleaned)
     if case_cand:
@@ -469,7 +559,35 @@ def recognize_compound_formula(
             warnings=warnings,
         )
 
-    # 7. Ask user if interactive callback is available
+    # 9. Optional LLM second-level checker (P3): off unless LLM_RECOGNITION=on
+    #    AND LLM_API_BASE/LLM_MODEL are set. Strict-JSON contract, answer
+    #    validated with pymatgen; result is labelled llm_suggested and carries
+    #    needs_confirmation=True — the ORCHESTRATOR stops and surfaces it for
+    #    user confirmation instead of continuing silently.
+    try:
+        from .recognition_llm import llm_resolve
+        llm_result = llm_resolve(raw_input)
+    except Exception as llm_err:
+        log.debug(f"[llm] fallback skipped: {llm_err}")
+        llm_result = None
+    if llm_result and llm_result.get("formula"):
+        cand = llm_result["formula"]
+        if _try_parse(cand):  # belt-and-braces gate (llm_resolve already validates)
+            warnings.append(
+                f"LLM suggested '{cand}' (confidence {llm_result.get('confidence', 0):.2f}; "
+                f"{llm_result.get('reason', '')})"
+            )
+            return RecognitionResult(
+                raw_input=raw_input,
+                cleaned_input=cleaned,
+                resolved_formula=cand,
+                method="llm_suggested",
+                success=True,
+                warnings=warnings,
+                needs_confirmation=True,
+            )
+
+    # 10. Ask user if interactive callback is available
     if ask_user:
         best_guess = candidates[0] if candidates else cleaned
         suggestion_note = f" (best guess: '{best_guess}')" if best_guess else ""

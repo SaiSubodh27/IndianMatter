@@ -20,6 +20,10 @@ from dataclasses import dataclass, field
 from typing import Optional
 from pymatgen.core import Structure
 
+# Bump to invalidate every cached result (cache keys bind this constant).
+# See cache.py — a key changes ⇒ old L2 entries become stale (purgeable).
+PIPELINE_VERSION = "1.0.0"
+
 
 @dataclass
 class RecognitionResult:
@@ -30,9 +34,10 @@ class RecognitionResult:
     raw_input: str
     cleaned_input: str
     resolved_formula: Optional[str]                  # the formula the REST of the pipeline should use, or None if recognition failed
-    method: str                                        # "direct" | "cleaned" | "extracted" | "x_notation" | "abbreviation" | "case_normalized" | "user_corrected" | "failed"
+    method: str                                        # "direct" | "cleaned" | "extracted" | "x_notation" | "abbreviation" | "case_normalized" | "user_corrected" | "llm_suggested" | "failed"
     success: bool
     warnings: list = field(default_factory=list)       # every attempt made, in order - full transparency trail
+    needs_confirmation: bool = False                   # True for llm_suggested: user must confirm before the pipeline proceeds
 
 
 @dataclass
@@ -168,3 +173,8 @@ class PipelineResult:
     max_force: Optional[float] = None
     doping_spec: Optional[DopingSpec] = None
     raw_cif_string: Optional[str] = None
+    trace: list = field(default_factory=list)                     # additive P1: list[StepRecord.to_dict()] per-stage timing + error codes
+    is_ordered: Optional[bool] = None                              # additive P5: False for VCA/fractional-occupancy outputs
+    representation: Optional[str] = None                           # additive P5: "VCA" | "ordered" | "SQS" | "enumeration" | None
+    validation_report: Optional[dict] = None                       # additive P4: validate_structure() report (see validate.py)
+    default_choice_reason: Optional[str] = None                    # additive P10: why the default candidate is the default

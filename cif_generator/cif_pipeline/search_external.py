@@ -15,11 +15,14 @@ while the other sources continue normally.
 from __future__ import annotations
 import csv
 import io
+import os
+import sys
 import time
 import socket
 import logging
 import threading
 import concurrent.futures
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 import requests
@@ -547,6 +550,34 @@ def search_external_databases(
     log.info(f"Searching external DBs with normalized key='{search_key}' (doped={is_doped})")
 
     all_matches: List[SearchMatch] = []
+
+    # P9: local SQLite mirror first — zero HTTP when env CIF_LOCAL_MIRROR
+    # points at a mirror built by scripts/build_local_mirror.py.
+    mirror_path = os.environ.get("CIF_LOCAL_MIRROR", "")
+    if mirror_path and Path(mirror_path).exists():
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+            from search_local import query as mirror_query
+            for row in mirror_query(search_key, mirror_path):
+                try:
+                    struct = PmgStructure.from_str(row["cif_text"], fmt="cif")
+                    all_matches.append(SearchMatch(
+                        source=f"mirror_{row['source']}", record_id=row["source_id"],
+                        structure=struct, space_group=row["space_group"],
+                        formula=row["reduced_formula"], match_confidence=1.0,
+                        is_theoretical=(not row["is_experimental"]) if row["is_experimental"] is not None else None,
+                        extra={"e_hull": row["e_hull"], "from_mirror": True}))
+                except Exception as parse_err:
+                    log.debug(f"[mirror] bad CIF for {row['source_id']}: {parse_err}")
+            if all_matches:
+                log.info(f"[mirror] {len(all_matches)} local hit(s); skipping remote APIs")
+                if is_doped and doping_spec is not None:
+                    all_matches = [m for m in all_matches
+                                   if m.formula and doped_formulas_match(m.formula, doping_spec)]
+                return disambiguate_polymorphs(all_matches, requested_space_group, ask_user)
+        except Exception as mirror_err:
+            log.debug(f"[mirror] unavailable, falling back to remote: {mirror_err}")
+
     all_matches += _query_materials_project(search_key, mp_api_key)
     all_matches += _query_oqmd(search_key)
     all_matches += _query_jarvis(search_key)

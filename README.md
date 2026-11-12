@@ -317,8 +317,31 @@ Final_ validation/
 │       ├── m3gnet_weights/                    # M3GNet PyTorch checkpoint
 │       └── mace_weights/                      # MACE-MP-0 PyTorch checkpoint
 │
-├── offline_training_and_research/             # Offline notebooks, dataset caches, training scripts
-└── docs/                                      # Master documentation & architecture records
+├── offline_training_and_research/               # Offline notebooks, dataset caches, training scripts
+│
+├── cif_files/                                   # Master artifact home for the CIF pipeline
+│   ├── PIPELINE_MAP.md                          # Concept → code → stage coverage map
+│   ├── README.md / QA_ANSWERS.md                # Pipeline usage + design Q&A
+│   ├── 00_raw_input … 12_property_prediction/   # Ordered stage folders (each with _README.txt + _CODE.md)
+│   └── 11_reports/                              # Validation, audit, benchmark, P6 analysis, P3–P12 status
+│
+├── scripts/                                     # Utility scripts (not imported by the app)
+│   ├── cif_accuracy_audit.py                    # 100-case offline Stage 0/1/2 audit
+│   ├── benchmark_cif_pipeline.py                # P7 benchmark harness (CSV + report → cif_files/11_reports/benchmark)
+│   ├── build_code_maps.py                       # Regenerates cif_files/*/_CODE.md maps
+│   ├── build_local_mirror.py / search_local.py  # P9 local SQLite mirror builder + query
+│   └── check_deps / check_gpu / run_* / populate_* helpers
+│
+├── tests/                                       # Acceptance tests (pytest) — trace, cache, P3/P4/P5/P8/P10
+│
+├── experiments/                                 # P11 sampling-policy experiment harness + results/ (gitignored)
+│
+├── docs/                                        # Master documentation & architecture records
+│   ├── 01_PIPELINE_WORKFLOW_AND_ERRORS.md       # Authoritative workflow + error-code table
+│   ├── 00–04 architecture docs / EXECUTION_ORDER.md
+│   └── research/                                # Research review consolidations
+│
+└── data/                                        # Created on demand: local_mirror.sqlite3 (P9, gitignored)
 ```
 
 ---

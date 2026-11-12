@@ -151,6 +151,19 @@ async def predict_properties(
         content = await file.read()
         cif_decoded = content.decode("utf-8", errors="replace")
         structure = Structure.from_str(cif_decoded, fmt="cif")
+        # P5 gate (E1101): disordered / partially-occupied CIFs cannot be
+        # featurised by CHGNet — fail fast with an actionable 422, not a 500.
+        if not structure.is_ordered:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "E1101",
+                    "message": "Structure is disordered (partial occupancies present). "
+                               "CHGNet needs integer-occupancy atoms. Re-generate with "
+                               "ordered_output=true (the CIF pipeline will build an ordered "
+                               "supercell via Ewald enumeration before relaxing).",
+                },
+            )
         lattice = structure.lattice
         formula_reduced = structure.composition.reduced_formula
 

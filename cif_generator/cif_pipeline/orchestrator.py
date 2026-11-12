@@ -13,6 +13,7 @@ Full pipeline orchestration:
 
 from __future__ import annotations
 import logging
+import time
 from typing import Optional
 
 from .models import CompoundQuery, PipelineResult
@@ -20,17 +21,84 @@ from .recognition import recognize_compound_formula
 from .classify import classify_compound
 from .matching import normalize_formula_with_trace
 from .search_external import search_external_databases
-from .search_internal import search_internal_database
+from .cache import cache_get, cache_put, cache_key
 from .generate import generate_with_feedback_loop
 from .doping import resolve_parent_structure, apply_doping_with_validation
 from .relax import relax_with_mace
 from .user_interaction import AskUserFn, default_cli_ask
+from .trace import Trace, ErrorCode
 from .config import get_mp_api_key, get_mace_model, get_mace_device
 
 from pymatgen.core import Structure
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("cif_pipeline.orchestrator")
+
+
+def _validate_final(structure, target_formula: str, trace: Trace):
+    """P4: run the single validation gate on a final structure; record an
+    E1001 warn on the trace when it fails (export still happens — the report
+    travels with the result, the UI decides)."""
+    try:
+        from .validate import validate_structure
+        report = validate_structure(structure, target_composition=target_formula)
+        if not report.passed:
+            trace.record("S11_validation", "warn", code=ErrorCode.E1001,
+                         message="; ".join(
+                             f"{i.check}: {i.detail}" for i in report.items if i.status == "fail")[:300])
+        return report.to_json()
+    except Exception as err:
+        log.warning(f"validation gate error: {err}")
+        return None
+
+
+def _pick_by_policy(candidates, policy: str):
+    """P10: auto-pick a polymorph for explicit batch policies.
+
+    Returns (match_or_None, default_choice_reason). "ask" → (None, None):
+    no code path may auto-select when the policy is "ask".
+    """
+    if policy == "ask" or not candidates:
+        return None, None
+
+    def e_hull(c):
+        try:
+            return float((c.extra or {}).get("energy_above_hull"))
+        except Exception:
+            return float("inf")
+
+    if policy == "experimental_first":
+        experimental = [c for c in candidates if c.is_theoretical is not True]
+        if experimental:
+            best = min(experimental, key=e_hull)
+            return best, "experimental source, lowest e_hull among experimental entries"
+        return None, None  # no known-experimental candidate: refuse to guess
+
+    if policy == "lowest_ehull":
+        known = [c for c in candidates if e_hull(c) != float("inf")]
+        if known:
+            best = min(known, key=e_hull)
+            return best, f"lowest e_hull ({e_hull(best):.3f} eV/atom) among {len(known)} scored candidates"
+        # nobody has an e_hull: fall back to the (already stability-sorted) first
+        return candidates[0], "no e_hull available; first candidate (source stability sort)"
+
+    return None, None
+
+
+def _generation_failure_code(result) -> ErrorCode:
+    """Map a failed generate_with_feedback_loop result to the doc's E-codes
+    (E901 no sample passed filters / E902 diverged / E903 not converged),
+    using the recorded GenerationDiagnostics history."""
+    try:
+        for diag in result.diagnostics_history or []:
+            if getattr(diag, "n_survived", 0) > 0 and getattr(diag, "n_relax_nonconverged", 0) > 0:
+                return ErrorCode.E903          # candidates survived, relaxation failed
+        for diag in result.diagnostics_history or []:
+            if getattr(diag, "n_generated", 0) > 0:
+                return ErrorCode.E901          # generated but none passed the filters
+    except Exception:
+        pass
+    return ErrorCode.E901
 
 
 def structure_to_cif(structure: Structure, symprec: float = 0.1) -> str:
@@ -54,14 +122,26 @@ def run_pipeline(
     max_iterations: int = 5,
     samples_per_iteration: int = 25,
     mace_model_path: Optional[str] = None,
+    ordered_output: bool = True,
+    polymorph_policy: str = "ask",
 ) -> PipelineResult:
 
     # --- Input guard: reject empty / whitespace-only / None inputs ---
     # (QA §1.6) — this must happen before classification so downstream stages
     # never receive an unparseable formula string.
+    trace = Trace()
+
+    def _result(**kwargs):
+        """Local PipelineResult factory that always carries the per-step trace."""
+        kwargs["trace"] = trace.to_json()
+        return PipelineResult(**kwargs)
+
     raw = getattr(query, "raw_input", None) or ""
+    _t = time.perf_counter()
     if not raw.strip():
-        return PipelineResult(
+        trace.fail("S1_input_guard", ErrorCode.E101, "empty or blank input",
+                   ms=(time.perf_counter() - _t) * 1000)
+        return _result(
             cif_string=None,
             source="failed",
             notes=(
@@ -69,19 +149,43 @@ def run_pipeline(
                 "Please enter a valid chemical formula (e.g. 'Fe2O3', 'LaMnO3', 'TiO2')."
             ),
         )
+    trace.record("S1_input_guard", "ok", ms=(time.perf_counter() - _t) * 1000)
 
     # --- Stage 0: Compound Recognition ---
     # Normalize noise, extract formula from conversational text, resolve algebraic notation,
     # or expand abbreviations before classification or database searches touch it.
+    _t = time.perf_counter()
     recognition = recognize_compound_formula(raw, ask_user)
     if not recognition.success:
-        return PipelineResult(
+        trace.fail(
+            "S2_recognition", ErrorCode.E201,
+            f"could not recognize '{raw}': {'; '.join(recognition.warnings[-2:])}",
+            ms=(time.perf_counter() - _t) * 1000,
+        )
+        return _result(
             cif_string=None,
             source="failed",
             notes=(
                 f"Could not recognize '{raw}' as a chemical formula: "
                 f"{'; '.join(recognition.warnings)}"
             ),
+            recognition_result=recognition,
+        )
+    trace.record(
+        "S2_recognition", "ok",
+        ms=(time.perf_counter() - _t) * 1000,
+        data={"method": recognition.method, "formula": recognition.resolved_formula},
+    )
+    if getattr(recognition, "needs_confirmation", False):
+        # P3: an LLM suggestion must NEVER flow onward silently — the user
+        # confirms (web UI) before we spend DB/network/generation effort.
+        trace.record("S2_recognition", "warn", code=ErrorCode.E203,
+                     message="LLM suggestion needs user confirmation before proceeding")
+        return _result(
+            cif_string=None,
+            source="llm_needs_confirmation",
+            notes=f"LLM suggested '{recognition.resolved_formula}' for '{raw}'. "
+                  f"Confirm in the UI to continue (nothing was searched or generated).",
             recognition_result=recognition,
         )
     recognized_formula = recognition.resolved_formula
@@ -96,7 +200,24 @@ def run_pipeline(
     # --- Stage 3 done first conceptually, since it decides how normalization/
     #     search in stages 1-2 should even behave (doped formulas are matched
     #     differently from undoped ones) ---
-    is_doped, doping_spec = classify_compound(query, ask_user, recognized_formula=recognized_formula)
+    _t = time.perf_counter()
+    try:
+        is_doped, doping_spec = classify_compound(query, ask_user, recognized_formula=recognized_formula)
+    except Exception as cls_err:
+        trace.fail("S3_classification", ErrorCode.E301, str(cls_err)[:200],
+                   ms=(time.perf_counter() - _t) * 1000)
+        return _result(
+            cif_string=None,
+            source="failed",
+            notes=f"Classification failed: {cls_err}",
+            normalization_trace=None,
+            recognition_result=recognition,
+        )
+    trace.record(
+        "S3_classification", "ok",
+        ms=(time.perf_counter() - _t) * 1000,
+        data={"is_doped": is_doped},
+    )
     classification_reasoning = (
         f"is_doped_hint={query.is_doped_hint}" if query.is_doped_hint is not None else
         "resolved via phrasing/formula-shape heuristics (see classify.py)"
@@ -106,17 +227,81 @@ def run_pipeline(
     # Build the normalization trace up front - this is what the UI should
     # display so the user can see exactly what search key was used and why,
     # rather than normalization being an invisible step.
+    _t = time.perf_counter()
     search_key, normalization_trace = normalize_formula_with_trace(
         recognized_formula, is_doped, classification_reasoning,
     )
+    trace.record(
+        "S4_normalization", "ok",
+        ms=(time.perf_counter() - _t) * 1000,
+        data={"search_key": search_key},
+    )
+
+    # --- Stage 1b: result cache (P2) — checked BEFORE any network call ---
+    _key = cache_key(
+        search_key,
+        doping_spec if is_doped else None,
+        options={
+            "sg": query.space_group,
+            "max_iter": max_iterations,
+            "samples": samples_per_iteration,
+        },
+    )
+    _t = time.perf_counter()
+    cached = cache_get(_key)
+    if cached:
+        trace.record(
+            "S5_cache", "ok",
+            ms=(time.perf_counter() - _t) * 1000,
+            data={"hit": True},
+            message=f"cache hit (key {_key[:12]}…, version {cached.get('pipeline_version')})",
+        )
+        return _result(
+            cif_string=cached.get("cif_string"),
+            raw_cif_string=cached.get("raw_cif_string"),
+            source=cached.get("source", "cached"),
+            notes=f"Served from result cache (created {time.strftime('%Y-%m-%d %H:%M', time.localtime(cached.get('created_at', 0)))}). "
+                  f"{cached.get('notes', '')}",
+            normalization_trace=normalization_trace,
+            recognition_result=recognition,
+            is_reliable=bool(cached.get("is_reliable", True)),
+            relaxation_skipped=bool(cached.get("relaxation_skipped", False)),
+            final_space_group=cached.get("final_space_group"),
+            energy=cached.get("energy"),
+            max_force=cached.get("max_force"),
+        )
+    trace.record(
+        "S5_cache", "ok",
+        ms=(time.perf_counter() - _t) * 1000,
+        data={"hit": False},
+        message="cache miss",
+    )
 
     # --- Stage 1: external databases ---
-    ext_match, ext_candidates = search_external_databases(
-        recognized_formula, is_doped, doping_spec, mp_api_key,
-        query.space_group, ask_user,
+    _t = time.perf_counter()
+    try:
+        ext_match, ext_candidates = search_external_databases(
+            recognized_formula, is_doped, doping_spec, mp_api_key,
+            query.space_group, ask_user,
+        )
+    except Exception as ext_err:
+        code = ErrorCode.E602 if "API_KEY" in str(ext_err).upper() or "api key" in str(ext_err).lower() else ErrorCode.E601
+        trace.fail("S5_external_search", code, str(ext_err)[:200],
+                   ms=(time.perf_counter() - _t) * 1000)
+        return _result(
+            cif_string=None,
+            source="failed",
+            notes=f"External database search failed: {ext_err}",
+            normalization_trace=normalization_trace,
+            recognition_result=recognition,
+        )
+    trace.record(
+        "S5_external_search", "ok",
+        ms=(time.perf_counter() - _t) * 1000,
+        data={"n_candidates": len(ext_candidates), "matched": ext_match is not None},
     )
     if ext_match:
-        return PipelineResult(
+        ext_result = _result(
             cif_string=ext_match.structure.to(fmt="cif"),
             raw_cif_string=(ext_match.extra or {}).get("raw_cif"),
             source=f"existing_{ext_match.source}",
@@ -130,13 +315,43 @@ def run_pipeline(
             final_space_group=ext_match.space_group,
             diagnostics_history=[],
             is_reliable=True,
+            is_ordered=bool(ext_match.structure.is_ordered),
+            representation=None,
+            validation_report=_validate_final(ext_match.structure, recognized_formula, trace),
         )
+        cache_put(_key, ext_result)
+        return ext_result
     if len(ext_candidates) > 1:
+        # P10: explicit batch policies may auto-pick; "ask" NEVER does.
+        auto, reason = _pick_by_policy(ext_candidates, polymorph_policy)
+        if auto is not None:
+            trace.record("S5_external_search", "ok",
+                         message=f"polymorph auto-picked by policy '{polymorph_policy}': {reason}")
+            ext_result = _result(
+                cif_string=auto.structure.to(fmt="cif"),
+                raw_cif_string=(auto.extra or {}).get("raw_cif"),
+                source=f"existing_{auto.source}",
+                notes=f"polymorph '{auto.record_id}' auto-picked ({reason})",
+                normalization_trace=normalization_trace,
+                matched_record=auto,
+                candidate_matches=ext_candidates,
+                recognition_result=recognition,
+                relaxation_skipped=False,
+                relaxation_status="EXPERIMENTAL (database entry)",
+                final_space_group=auto.space_group,
+                diagnostics_history=[],
+                is_reliable=True,
+                default_choice_reason=reason,
+            )
+            cache_put(_key, ext_result)
+            return ext_result
         # Ambiguous polymorphs were found but no choice was resolved (e.g. the
         # user declined to pick, or ask_user is a non-blocking web callback
         # that hasn't returned yet). Surface everything found so the UI can
         # render its own picker rather than the pipeline silently giving up.
-        return PipelineResult(
+        trace.record("S5_external_search", "warn", code=ErrorCode.E701,
+                     message=f"{len(ext_candidates)} polymorphs need a user choice")
+        return _result(
             cif_string=None,
             source="ambiguous_polymorphs",
             notes=f"found {len(ext_candidates)} external candidates but none was selected",
@@ -145,34 +360,17 @@ def run_pipeline(
             recognition_result=recognition,
         )
 
-    # --- Stage 2: internal database ---
-    internal_match, internal_candidates = search_internal_database(
-        recognized_formula, is_doped, doping_spec, query.space_group, ask_user,
-    )
-    if internal_match:
-        return PipelineResult(
-            cif_string=internal_match.structure.to(fmt="cif"),
-            source="existing_internal",
-            notes=f"matched internal record {internal_match.record_id}",
-            normalization_trace=normalization_trace,
-            matched_record=internal_match,
-            candidate_matches=internal_candidates,
-            recognition_result=recognition,
-        )
-    if len(internal_candidates) > 1:
-        return PipelineResult(
-            cif_string=None,
-            source="ambiguous_polymorphs",
-            notes=f"found {len(internal_candidates)} internal candidates but none was selected",
-            normalization_trace=normalization_trace,
-            candidate_matches=internal_candidates,
-            recognition_result=recognition,
-        )
+    # --- Stage 2: internal database — REMOVED 2026-11-12 (user decision:
+    #     "internal database no need"). The stub `_query_internal_db` always
+    #     returned [] anyway; the result cache (S5_cache) now provides the
+    #     local-first behaviour. Step kept in the trace for continuity.
+    trace.skipped("S6_internal_search", "internal database disabled by user decision")
 
     log.info("Confirmed: not found in any external or internal database. Proceeding to generation.")
 
     # --- Stage 4a: undoped generation ---
     if not is_doped:
+        _t = time.perf_counter()
         result = generate_with_feedback_loop(
             search_key,  # use the normalized/reduced formula, not the raw input
             max_iterations=max_iterations,
@@ -181,13 +379,22 @@ def run_pipeline(
             target_space_group=query.space_group,
             ask_user=ask_user,
         )
+        trace.record(
+            "S7_generation", "ok" if result.cif_string else "fail",
+            ms=(time.perf_counter() - _t) * 1000,
+            code=None if result.cif_string else _generation_failure_code(result),
+            message=result.notes[:200],
+        )
+        cache_put(_key, result)  # no-op unless a CIF was produced
+        result.trace = trace.to_json()
         result.normalization_trace = normalization_trace
         result.recognition_result = recognition
         return result
 
     # --- Stage 4b: doped generation ---
     if doping_spec is None:
-        return PipelineResult(
+        trace.fail("S8_doping", ErrorCode.E912, "doping spec could not be fully resolved")
+        return _result(
             cif_string=None,
             source="failed",
             notes="compound classified as doped but DopingSpec could not be fully resolved "
@@ -196,6 +403,7 @@ def run_pipeline(
             recognition_result=recognition,
         )
 
+    _t = time.perf_counter()
     parent_structure = resolve_parent_structure(
         doping_spec, mp_api_key, ask_user,
         max_iterations=max_iterations,
@@ -203,23 +411,36 @@ def run_pipeline(
         mace_model_path=mace_model_path,
     )
     if parent_structure is None:
-        return PipelineResult(
+        trace.fail(
+            "S8_parent_resolve", ErrorCode.E911,
+            f"could not find or generate parent '{doping_spec.host_formula}'",
+            ms=(time.perf_counter() - _t) * 1000,
+        )
+        return _result(
             cif_string=None,
             source="failed",
             notes=f"could not find or generate parent structure '{doping_spec.host_formula}'",
             normalization_trace=normalization_trace,
             recognition_result=recognition,
         )
+    trace.record(
+        "S8_parent_resolve", "ok",
+        ms=(time.perf_counter() - _t) * 1000,
+        data={"host_formula": doping_spec.host_formula},
+    )
 
     # QA §6.1 (regression guard): wrap apply_doping_with_validation in try/except
     # so that invalid host_site_species values or other ValueError from doping.py
     # are always converted to a clean PipelineResult(source="failed") instead of
     # raising an unhandled exception to the web framework.
     try:
+        _t = time.perf_counter()
         doped_structure, doped_validation = apply_doping_with_validation(parent_structure, doping_spec, ask_user)
+        from pymatgen.transformations.advanced_transformations import OrderDisorderedStructureTransformation  # noqa: F401 (import guard)
     except ValueError as doping_err:
         log.error(f"Doping application failed: {doping_err}")
-        return PipelineResult(
+        trace.fail("S9_doping", ErrorCode.E912, str(doping_err)[:200], ms=(time.perf_counter() - _t) * 1000)
+        return _result(
             cif_string=None,
             source="failed",
             notes=f"Doping could not be applied: {doping_err}",
@@ -228,16 +449,50 @@ def run_pipeline(
         )
     except Exception as doping_err:
         log.error(f"Unexpected error in doping stage: {doping_err}")
-        return PipelineResult(
+        trace.fail("S9_doping", ErrorCode.E912, f"{type(doping_err).__name__}: {doping_err}"[:200], ms=(time.perf_counter() - _t) * 1000)
+        return _result(
             cif_string=None,
             source="failed",
             notes=f"Unexpected error applying doping: {type(doping_err).__name__}: {doping_err}",
             normalization_trace=normalization_trace,
             recognition_result=recognition,
         )
+    trace.record(
+        "S9_doping", "ok" if doped_validation.is_valid else "warn",
+        ms=(time.perf_counter() - _t) * 1000,
+        code=None if doped_validation.is_valid else ErrorCode.E1001,
+        message="" if doped_validation.is_valid else doped_validation.notes[:200],
+        data={"occupancy_sum": doped_validation.occupancy_sum},
+    )
+
+    # --- P5: order disordered output BEFORE relaxation when requested ---
+    doped_representation = "ordered" if doped_structure.is_ordered else "VCA"
+    x_real_note = ""
+    if not doped_structure.is_ordered and ordered_output:
+        _t_order = time.perf_counter()
+        try:
+            from pymatgen.transformations.advanced_transformations import OrderDisorderedStructureTransformation
+            if len(doped_structure) <= 200:  # supercell atom cap (P5)
+                ordered_s = OrderDisorderedStructureTransformation() \
+                    .apply_transformation(doped_structure)
+                doped_structure = ordered_s
+                doped_representation = "ordered"
+                trace.record(
+                    "S9_ordering", "ok",
+                    ms=(time.perf_counter() - _t_order) * 1000,
+                    message=f"disordered output ordered via Ewald enum ({len(ordered_s)} atoms)",
+                )
+            else:
+                x_real_note = "ordered-output cap (200 atoms) reached; returning the VCA average"
+                trace.record("S9_ordering", "warn", code=ErrorCode.E914,
+                             message=x_real_note, ms=(time.perf_counter() - _t_order) * 1000)
+        except Exception as order_err:
+            x_real_note = f"ordering failed ({order_err}); returning the VCA average"
+            trace.record("S9_ordering", "warn", code=ErrorCode.E914,
+                         message=x_real_note, ms=(time.perf_counter() - _t_order) * 1000)
 
     if not doped_validation.is_valid:
-        return PipelineResult(
+        return _result(
             cif_string=structure_to_cif(doped_structure),
             source="generated_doped",
             notes=f"WARNING: doped-structure validation failed ({doped_validation.notes}). "
@@ -247,12 +502,21 @@ def run_pipeline(
             recognition_result=recognition,
             is_reliable=False,
             doping_spec=doping_spec,
+            is_ordered=bool(doped_structure.is_ordered),
+            representation=doped_representation,
         )
 
+    _t = time.perf_counter()
     relax_result = relax_with_mace(doped_structure, mace_model_path)
 
     if not relax_result.converged:
-        return PipelineResult(
+        trace.record(
+            "S10_relaxation", "fail",
+            ms=(time.perf_counter() - _t) * 1000,
+            code=ErrorCode.E903,
+            message=f"did not converge (max force {relax_result.max_force:.3f} eV/A)",
+        )
+        return _result(
             cif_string=structure_to_cif(doped_structure),
             source="generated_doped",
             notes=f"WARNING: relaxation did not converge (max force {relax_result.max_force:.3f} eV/A). "
@@ -262,7 +526,15 @@ def run_pipeline(
             recognition_result=recognition,
             is_reliable=False,
             doping_spec=doping_spec,
+            is_ordered=bool(doped_structure.is_ordered),
+            representation=doped_representation,
         )
+    trace.record(
+        "S10_relaxation", "ok" if not getattr(relax_result, "relaxation_skipped", False) else "skipped",
+        ms=(time.perf_counter() - _t) * 1000,
+        message=f"converged={relax_result.converged}, max_force={relax_result.max_force:.4f}",
+        data={"energy": getattr(relax_result, "energy", None)},
+    )
 
     is_skipped = getattr(relax_result, "relaxation_skipped", False)
     if is_skipped:
@@ -273,16 +545,28 @@ def run_pipeline(
         notes_str = f"doped structure validated and relaxed successfully (energy={relax_result.energy:.4f} eV)"
         rel_status = "CONVERGED" if relax_result.converged else "ACTIVE / UNCONVERGED"
         is_rel = relax_result.converged
+    if x_real_note:
+        notes_str = f"{notes_str} — {x_real_note}"
 
+    # P8: SG sweep for the final (relaxed) structure — never trust one tolerance
     final_sg = getattr(relax_result, "final_space_group", None)
-    if not final_sg or final_sg == "P1":
-        try:
-            from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
-            final_sg = SpacegroupAnalyzer(relax_result.structure, symprec=0.1).get_space_group_symbol()
-        except Exception:
-            final_sg = "P1"
+    sym_sweep = None
+    try:
+        from .symmetry_utils import stable_sg
+        final_sg, _sgn, sym_amb = stable_sg(relax_result.structure)
+        sym_sweep = {"stable_sg": final_sg, "symmetry_ambiguous": sym_amb}
+        if sym_amb:
+            trace.record("S10_symmetry", "warn",
+                         message="SG changes across symprec sweep — see validation_report")
+    except Exception:
+        if not final_sg or final_sg == "P1":
+            try:
+                from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+                final_sg = SpacegroupAnalyzer(relax_result.structure, symprec=0.1).get_space_group_symbol()
+            except Exception:
+                final_sg = "P1"
 
-    return PipelineResult(
+    doped_final = _result(
         cif_string=structure_to_cif(relax_result.structure),
         source="generated_doped",
         notes=notes_str,
@@ -296,4 +580,9 @@ def run_pipeline(
         energy=getattr(relax_result, "energy", None) if not is_skipped else None,
         max_force=getattr(relax_result, "max_force", None) if not is_skipped else None,
         doping_spec=doping_spec,
+        is_ordered=bool(relax_result.structure.is_ordered),
+        representation=doped_representation,
+        validation_report=_validate_final(relax_result.structure, doping_spec.host_formula, trace),
     )
+    cache_put(_key, doped_final)
+    return doped_final

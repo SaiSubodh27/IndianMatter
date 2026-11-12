@@ -60,6 +60,8 @@ class GenerationRequest(BaseModel):
     co_dopants: Optional[List[Dict[str, Any]]] = Field(default_factory=list, description="List of additional co-dopant specs")
     max_iterations: Optional[int] = Field(None, description="Max generation iterations")
     samples_per_iteration: Optional[int] = Field(None, description="Number of samples per iteration")
+    ordered_output: bool = Field(True, description="P5: order disordered (VCA/fractional) outputs into a relaxed ordered supercell")
+    polymorph_policy: str = Field("ask", description="P10: 'ask' (UI picker) | 'lowest_ehull' | 'experimental_first' (batch auto-pick)")
 
 
 class ParseFormulaRequest(BaseModel):
@@ -498,6 +500,8 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
             ask_user=_web_ask_handler,
             max_iterations=max_iter,
             samples_per_iteration=samples_per_iter,
+            ordered_output=bool(req.ordered_output),
+            polymorph_policy=(req.polymorph_policy or "ask"),
         )
     except Exception as e:
         log.error(f"Pipeline execution error: {e}", exc_info=True)
@@ -637,6 +641,22 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
 
     # Serialize candidate matches (including CIF for 3D visualization)
     candidates = []
+
+    def _safe(fn):
+        """Best-effort field getter for P10 enrichment — None on any error."""
+        try:
+            return fn()
+        except Exception:
+            return None
+
+    def _aflow_prototype(structure):
+        try:
+            from pymatgen.analysis.prototypes import AflowPrototypeMatcher
+            match = AflowPrototypeMatcher().get_prototypes(structure)
+            return (match[0].get("type") if match else None)
+        except Exception:
+            return None
+
     if result.candidate_matches:
         for c in result.candidate_matches:
             cif_str = ""
@@ -655,6 +675,12 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
                 "cif_string": cif_str,
                 "raw_cif": (c.extra or {}).get("raw_cif"),
                 "extra": c.extra,
+                # P10 enrichment (best-effort, never fatal):
+                "nsites": _safe(lambda: len(c.structure)),
+                "density_g_cm3": _safe(lambda: round(float(c.structure.density), 3)),
+                "volume_per_atom_A3": _safe(lambda: round(c.structure.volume / len(c.structure), 2)),
+                "e_hull_eV_atom": _safe(lambda: (c.extra or {}).get("energy_above_hull")),
+                "prototype": _safe(lambda: _aflow_prototype(c.structure)),
             })
 
     # Serialize matched record
@@ -797,6 +823,11 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
         "recognition_result": recog_data,
         "doped_validation": doped_val,
         "diagnostics_history": diagnostics,
+        "trace": getattr(result, "trace", []),
+        "is_ordered": getattr(result, "is_ordered", None),
+        "representation": getattr(result, "representation", None),
+        "validation_report": getattr(result, "validation_report", None),
+        "default_choice_reason": getattr(result, "default_choice_reason", None),
     }
 
 

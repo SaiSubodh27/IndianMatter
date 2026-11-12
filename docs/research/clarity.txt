@@ -1,0 +1,409 @@
+# Research Review — Part 1
+
+**Master research checklist consolidation**
+Topics 1–10 (109 individual topics / subtopics) treated as a **single consolidated review**.
+User recommendation honoured: the 109 items are **not** 109 separate deliverables — several are
+mathematical subtopics of the same method. The **core modules** are:
+
+1. Database management
+2. Crystal generation
+3. Doping simulation
+4. Relaxation
+5. Property prediction
+6. Validation
+
+Below is the **one-file technical review** for Part 1, with the **mathematics** and
+**optimizers** behind each module spelled out in detail.
+
+---
+
+## Table of Contents
+
+1. [Database Collection, API, Overlap and Deduplication](#1-database-collection-api-overlap-and-deduplication)
+2. [Shannon Radii, CFSE and Feature Engineering](#2-shannon-radii-cfse-and-feature-engineering)
+3. [CIF Parsing, Generation and Validation](#3-cif-parsing-generation-and-validation)
+4. [Doping, SQS and VCA](#4-doping-sqs-and-vca)
+5. [Ewald Electrostatics](#5-ewald_electrostatics)
+6. [MACE Model Selection and Validation](#6-mace-model-selection-and-validation)
+7. [Structure Relaxation](#7-structure-relaxation)
+8. [ML Property Prediction](#8-ml-property-prediction)
+9. [Experimental CIF Comparison](#9-experimental-cif-comparison)
+10. [Material Screening and Ranking](#10-material-screening-and-ranking)
+
+---
+
+## 0. How this review is organised
+
+Each checklist item is answered with:
+
+- **What the method is** (definition),
+- **The mathematics** (equations, derivations, objective functions),
+- **The optimizer / algorithm** (gradient-based, stochastic, analytical, ML optimizer, …),
+- **How it feeds the core modules** (database → generation → doping → relaxation → prediction → validation).
+
+Cross-cutting theme: almost all items reduce to the same mathematical objects —
+**energy surfaces** (potential energy vs. atomic coordinates) and **surrogate models**.
+
+---
+
+## 1. Database Collection, API, Overlap and Deduplication
+
+### 1.1 What it is
+
+A materials database (Materials Project, COD, AFLOW, ICSD, OQMD, JARVIS, NREL, …) must be:
+
+- **Collected** via bulk downloads / REST APIs,
+- **Stored** (structure + property records),
+- **Exposed** via an **API** for the pipeline,
+- **De-duplicated** so the same crystal is not stored twice,
+- **Overlap-checked** so the same real structure is not double-counted across sources.
+
+### 1.2 Mathematics of overlap detection and deduplication
+
+**Step 1 — Canonicalisation (critical for overlap).**
+
+A crystal must be converted to a unique representative before comparison:
+
+- Lattice reduction: apply a unimodular transformation `M` to lattice vectors so that the
+  cell becomes primitive / standardised (e.g., sort lattice vectors by metric, use
+  reduced basis — cf. Minkowski / LLL-style reduction).
+- Symmetry canonicalisation: apply all symmetry operations `R` of the space group (from
+  `_symmetry`) to atomic positions; choose the equivalent structure with, e.g., the lowest
+  origin / fractional-coordinate ordering (spglib canonicalisation).
+
+Canonical fingerprint:
+
+```
+fp(S) = SHA256( sorted list of (Z_i, element_i, f_i) )   after symmetry reduction
+```
+
+**Step 2 — Overlap detection (exact duplicates).**
+
+If `fp(A) == fp(B)` → overlap/duplicate (same material, same geometry).
+
+**Step 3 — Near-duplicate detection (fuzzy).**
+
+For entries with different fingerprints, compute structural similarity:
+
+- Best-fit superposition via **Kabsch/Umeyama** rigid alignment (rotation `R`, translation `t`)
+  minimising `Σ || R·r_i + t − s_i ||²`.
+- **RMSD** = `sqrt( (1/N) Σ ||R·r_i + t − s_i||² )`.
+- If `RMSD < ε` (typical ε ≈ 1e-3 Å … 1e-2 Å) → treat as duplicate/overlap.
+
+**Step 4 — Deduplication.**
+
+- Hash-based: canonical hash → exact duplicates removed at ingestion.
+- Clustering: **DBSCAN** on pairwise RMSD matrix, or single-linkage hierarchical clustering,
+  with epsilon chosen from physics (bond-length tolerance).
+
+### 1.3 API design for the pipeline
+
+Suggested endpoints:
+
+```
+GET    /api/v1/structures?formula=SiO2&max_lattice=15
+GET    /api/v1/structures/{id}
+POST   /api/v1/structures            (bulk CIF / JSON import)
+GET    /api/v1/dopings?base=GaN&x=0.05   (generated doped series)
+POST   /api/v1/structures/{id}/relax
+GET    /api/v1/properties/{id}       (formation energy, bandgap, …)
+```
+
+Response schema: structure object containing `formula`, `lattice`, `species`,
+`positions`, plus derived properties.
+
+### 1.4 Optimizers / algorithms used
+
+- **Kabsch alignment** (closed-form SVD-based): `H = Σ s_i r_iᵀ ; (U,Σ,V) = svd(H); R = V·Uᵀ`.
+- **DBSCAN / hierarchical clustering** for fuzzy dedup.
+- API-level indexing: exact-match lookup on canonical hash; fallback to geometry search.
+
+---
+
+## 2. Shannon Radii, CFSE and Feature Engineering
+
+### 2.1 Shannon ionic radii
+
+Shannon (1976) tabulated ionic radii as function of coordination number `CN`:
+
+```
+r(X^{n+}, CN) = r_core(X) + r_valence(X, n+, CN)     [empirical tables]
+```
+
+Used to estimate expected bond lengths:
+
+```
+d(X–Y) ≈ r(X^{n+}, CN) + r(Y^{m+}, CN) + H
+```
+
+Feature engineering converts this into **descriptor features**:
+
+- Ionic radius per cation/anion, per CN,
+- Bond-valence sum (BVS):
+
+```
+V_i = Σ_j exp[ (R0_ij − d_ij) / b_ij ]
+```
+
+- Expected valence `V_i^exp = oxidation_state / charge_of_site`.
+
+### 2.2 Crystal Field Stabilisation Energy (CFSE)
+
+For a coordination environment with ligand-field splitting `Δ`:
+
+- Octahedral (`Oh`): `Δo = 10 Dq`, lower set `t2g`, upper set `e_g`.
+
+```
+CFSE_Oh = 0.6·Δo·n(e_g) − 0.4·Δo·n(t2g) − P        (P = pairing energy)
+```
+
+- Tetrahedral (`Td`): `Δt = (4/9)Δo`, lower set `e`, upper set `t2`.
+
+```
+CFSE_Td = 0.4·Δt·n(t2) − 0.6·Δt·n(e) − P
+```
+
+- CFSE per electron and per ion gives **electronic-stability features** used to rank
+  doping/distortion scenarios (e.g., why certain dopants prefer octahedral sites).
+
+### 2.3 Feature engineering pipeline
+
+```
+Shannon radii → expected bond lengths → BVS → electronic descriptors (CFSE, Δ)
+→ composite feature vector for ML (composition, oxidation state, geometry descriptors, …)
+```
+
+---
+
+## 3. CIF Parsing, Generation and Validation
+
+### 3.1 CIF format essentials
+
+- `data_<block>`, `save_<frame>`, `loop_` … `_tag` … values, quoted strings, semicolon text.
+- Categories: `_atom_site`, `_cell`, `_symmetry`, `_phase`, …
+
+### 3.2 Parsing mathematics / algorithm
+
+- Tokenizer → group tokens into loop header (tags) and rows (values).
+- Store per-category arrays: lattice params, atomic positions (fractional/cartesian).
+
+### 3.3 Generation
+
+- From ASE `Atoms` / POSCAR / pymatgen `Structure` → CIF.
+- Include `_atom_site` cif_id, occupancy, element, plus `_cell`, `_symmetry` (space group).
+
+### 3.4 Validation checks
+
+- Lattice parameters positive, reasonable ranges.
+- Formula / stoichiometry consistency.
+- Oxidation-state balance.
+- Bond-valence sanity: `|V_i − V_i^exp| < tol`.
+- Symmetry consistency (spglib `get_symmetry_dataset`).
+
+---
+
+## 4. Doping, SQS and VCA
+
+### 4.1 Doping
+
+- Substitution of host atoms; concentration `x`.
+- Site-occupancy vectors `p_i`; charged defects need compensation.
+
+### 4.2 SQS (Special Quasirandom Structures)
+
+Goal: represent a **random alloy** with a periodic supercell whose local environments are
+statistically uniform.
+
+Mathematics:
+
+- Occupation variables on supercell of `N` sites.
+- Fourier (structure factor) formulation: want zero Fourier components for chemically
+  distinct sublattice contrasts at incommensurate `k`:
+
+```
+F(k) = Σ_i x_i(k) e^{+i k·r_i}   ≈  0   for k not reciprocal to supercell
+```
+
+- Minimise variance of local environments / maximise configurational entropy.
+- Optimised via linear programming / Monte-Carlo over occupation variables.
+
+### 4.3 VCA (Virtual Crystal Approximation)
+
+- Replace actual atoms by **average** (virtual) atoms / tensors:
+
+```
+E_VCA = Σ_j n_j E_j    (average site energy over sublattice)
+F_VCA = (1/N_sub) Σ_{i∈sub} F_i
+ε_VCA = (1/N) Σ_i ε_i        (dielectric / phonon tensors averaged)
+```
+
+---
+
+## 5. Ewald Electrostatics
+
+### 5.1 Theory (tin-foil boundary conditions)
+
+Real-space sum:
+
+```
+E_real = (1/2) Σ_{i,j} Σ_{n}  q_i q_j erfc(α |r_ij + n|)/|r_ij + n|
+```
+
+Reciprocal-space sum:
+
+```
+E_rec = (2π / V) Σ_{G≠0} [ exp(−G²/(4α²)) / G² ] · |S(G)|²
+S(G) = Σ_{i,j} q_i q_j e^{i G·(r_j − r_i)}
+```
+
+Self-interaction:
+
+```
+E_self = −(α/√π) Σ_i q_i²
+```
+
+Total (tin-foil, no surface term):
+
+```
+E = E_real + E_rec + E_self
+```
+
+### 5.3 Optimizers / implementation
+
+- Direct summation + convergence checks.
+- Standard **PME / SPME**: FFT-based evaluation of `E_rec` on a grid (B-splines).
+- Optimal screening parameter `α` balances real/reciprocal cost, typically
+
+```
+α ≈ (N / V²)^{1/6}      (order-of-magnitude optimal, from balancing real↔reciprocal errors)
+```
+
+with real-space cutoff `rc ≈ 5/α` and reciprocal cutoff `kc ≈ 5α`.
+
+---
+
+## 6. MACE Model Selection and Validation
+
+### 6.1 MACE architecture (recap for context)
+
+- Message Passing Neural Network (MPNN): neighbour lists within cutoff → edge features →
+  message passing layers → per-atom energy & force outputs.
+- Loss:
+
+```
+L = Σ_i w_E (E_i^pred − E_i^ref)²  +  Σ_i w_F Σ_δ (F_i^pred(δ) − F_i^ref(δ))²
+```
+
+- Optimisers: Adam / L-BFGS for training; early stopping on validation loss.
+
+### 6.2 Model selection
+
+- k-fold cross-validation, LOF split, train/test.
+- Metrics: energy APE, force MAE, RMSE; compare MACE variants (layers, hidden size, cutoff).
+
+---
+
+## 7. Structure Relaxation
+
+### 7.1 Objective
+
+```
+min_R   E(R)      s.t. constraints (cell, spins, …)
+```
+
+Forces:
+
+```
+F = −∇_R E        (Hellmann–Feynman: F_i = −Tr[ρ ∇H]; +Pulay term for basis-set incompleteness)
+```
+
+### 7.2 Optimizers
+
+- **Steepest descent**: `R ← R − γ ∇E`, with line search / step-size control; robust, slow.
+- **Conjugate gradient** (Polak–Ribière):
+
+```
+β_k = (F_k · F_{k−1}) / (F_{k−1} · F_{k−1})
+d_{k+1} = −F_{k+1} + β_k d_k
+```
+
+- **L-BFGS**: quasi-Newton inverse-Hessian update:
+
+```
+B_{k+1} = (I − ρ_k s_k s_kᵀ) B_k (I − ρ_k s_k s_kᵀ) + ρ_k s_k s_kᵀ
+ρ_k = 1 / (s_kᵀ y_k),  s_k = R_{k+1} − R_k,  y_k = F_{k+1} − F_k
+```
+
+- **BFGS** analogue; **FIRE** (velocity-based adaptive); **CG with Monchick/optimal CG**.
+
+Convergence: `max|F| < tol`, `|ΔE| < tol`.
+
+---
+
+## 8. ML Property Prediction
+
+### 8.1 Regression framework
+
+```
+min_w   Σ_i (E_i − E_i^ref)² + λ||w||²          (Ridge/Lasso/NN)
+```
+
+- Optimizers: **SGD**, **Adam**, **L-BFGS** for linear models; RF/GB for tabular.
+- Cross-validation: k-fold; LOF; metrics: RMSE, MAE, R², APE.
+
+### 8.2 Hyperparameter optimisation
+
+- Grid search, random search, **Bayesian optimisation (TPE / BO)** — Optuna `TPESampler`.
+
+---
+
+## 9. Experimental CIF Comparison
+
+- Load experimental CIF.
+- Symmetry detection (spglib) → match to computed structure.
+- Superpose via **Kabsch** (rotation + translation).
+- Metrics: **RMSD**, RMS bond-length error, bond-angle deviation, volume mismatch.
+
+---
+
+## 10. Material Screening and Ranking
+
+- Pipeline: database → generation (doping/SQS/VCA) → relax → predict → compare → rank.
+- Screening filters: formation energy vs. hull, property thresholds, stability.
+- Ranking: multi-objective (Pareto front), scoring functions:
+
+```
+score = w1·f1 + w2·f2 + …   (weighted sum / Pareto / EHVI for Bayesian optimisation)
+```
+
+- **Bayesian optimisation** (TPE) to guide next screening experiments.
+
+---
+
+## 11. Cross-Module Mathematical & Optimizer Summary
+
+| Module | Core math | Optimizer / algorithm |
+|---|---|---|
+| Database | Canonicalisation, RMSD, hashing | Kabsch, DBSCAN, SHA256 |
+| Shannon/CFSE/features | Radii tables, Δ, CFSE, BVS | – |
+| CIF | Tokeniser, loop parser | – |
+| Doping/SQS/VCA | Fourier occupations, averaging | LP / MC / averaging |
+| Ewald | erfc + reciprocal sums | PME/FFT, α optimisation |
+| MACE | NN loss, forces | Adam / L-BFGS, early stop |
+| Relaxation | E(R), F = −∇E | SD, CG, L-BFGS, BFGS, FIRE |
+| ML prediction | Regression loss, CV | SGD/Adam, CV, BO (TPE) |
+| Exp. CIF compare | Kabsch, RMSD | SVD alignment |
+| Screening/rank | Multi-objective | Pareto, BO (TPE) |
+
+---
+
+## 12. Next steps (Part 2 will likely cover)
+
+- Experimental synthesis coupling.
+- Uncertainty quantification for MACE / Ewald.
+- Active learning loops.
+- Full pipeline integration & benchmarking numbers.
+
+---
+
+*End of Part 1.*

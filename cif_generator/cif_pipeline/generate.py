@@ -192,6 +192,11 @@ def _call_crystallm(formula: str, n_samples: int, temperature: float,
     """
     from .config import get_crystallm_checkpoint, get_mace_device
 
+    # The nanoGPT-style sampler divides logits by temperature, so 0.0 would
+    # produce inf/nan and every sample would silently fail (observed bug).
+    # Clamp greedy requests to a small-but-nonzero temperature.
+    if temperature is None or temperature <= 0.0:
+        temperature = 0.1
     checkpoint_path = get_crystallm_checkpoint()
     if not checkpoint_path:
         log.warning(
@@ -299,6 +304,9 @@ def generate_with_feedback_loop(
     mace_model_path: Optional[str] = None,
     target_space_group: Optional[str] = None,
     ask_user: AskUserFn = default_cli_ask,
+    temperature: Optional[float] = None,       # additive P11: sampling policy knobs
+    top_p: Optional[float] = None,             # additive P11 (None = sampler default)
+    top_k: Optional[int] = None,               # additive P11 (None = sampler default 10)
 ) -> PipelineResult:
     """NOTE on space groups: CrystaLLM decides the space group of each raw
     candidate (implicitly, via whatever geometry it samples) - MACE never
@@ -323,12 +331,14 @@ def generate_with_feedback_loop(
     compound_type = classify_compound_type(formula)
     log.info(f"Classified '{formula}' as compound_type='{compound_type}'")
 
-    temperature = 0.7
+    temperature = 0.7 if temperature is None else temperature  # P11: explicit knob overrides default
     diagnostics_history: List[GenerationDiagnostics] = []
 
     for iteration in range(1, max_iterations + 1):
         raw_cifs = _call_crystallm(
-            formula, samples_per_iteration, temperature, target_space_group
+            formula, samples_per_iteration, temperature, target_space_group,
+            top_k=10 if top_k is None else top_k,
+            **({"top_p": top_p} if top_p is not None else {}),
         )
 
         valid_structures, failures = filter_candidates(raw_cifs, compound_type)
