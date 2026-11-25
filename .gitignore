@@ -39,3 +39,10 @@ node_modules/
 *.zip
 data/local_mirror.sqlite3
 experiments/results/
+
+# CIF validation generated data (case outputs, reference CIFs, caches, logs)
+cif_validation/01_pipeline_outputs/
+cif_validation/02_reference_mp/
+cif_validation/03_reference_cod/
+cif_validation/06_logs/
+cif_validation/**/_cache/

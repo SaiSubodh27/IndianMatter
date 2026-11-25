@@ -1,0 +1,91 @@
+# settings.yaml — thresholds, tolerances, seeds, API base for the CIF validation.
+# Source: CIF_Pipeline_Validation_Agent_Brief.md PART C/D/E/F. Any change made
+# during the run must be recorded in validation_report.md (brief F.3).
+
+api:
+  base_url: "http://127.0.0.1:8000"       # discovered from webapp.py (uvicorn port 8000)
+  endpoints:                                # real paths found in code (brief rule 5)
+    health: "GET  /api/health"
+    parse_formula: "POST /api/parse-formula"
+    generate: "POST /api/generate"
+    doped_cif: "POST /api/doped-cif"
+    resolve_disambiguation: "POST /api/resolve-disambiguation"
+    docs: "GET  /docs"
+  timeout_s: 900                            # generous: CrystaLLM + MACE on CPU
+  retries: 2                                # retries must be LOGGED as retries (rule 3)
+  retry_backoff_s: 5
+
+modes:
+  A: { db_search: true,  seeds: [0], cache: [cold, warm] }   # 40 x 2
+  B: { db_search: false, seeds: [0, 1, 2] }                  # 40 x 3 = 120 leave-out
+  C: { ordered_output: true, k_ordered_configs: 3, routes: [route_generate, route_dopedcif] }
+  C2: { cases: [D03, D06, D12], representations: [vca, enumeration, sqs, ewald_mc], k: 3 }
+  D: { db_search: true, polymorph_policy: "ask" }            # never auto-pick
+  E: { cases: [U01, U07, U11, U16, U21, U26, U31, U36, D03, D06], repeat: 2 }
+  F: { endpoint: parse_formula }                             # R01-R12
+  G: { optional: true, endpoint: "POST /api/calculations/predict-properties" }
+  H: { optional: true, n_defect_cifs: 20, source: "docs/04_TESTING_AND_VALIDATION.md §4" }
+
+seeds: [0, 1, 2]
+
+references:
+  mp:
+    e_hull_max_ev_atom: 0.10          # polymorph reference set cutoff (C.2)
+    fields: [material_id, formula_pretty, structure, symmetry, energy_above_hull,
+             theoretical, formation_energy_per_atom, nsites, volume, density, database_IDs]
+    cache_dir: cif_validation/02_reference_mp/_cache/
+    max_requests_per_s: 20            # documented limit starts at 25/s; stay polite
+  cod:
+    # Verified live during Phase 0: https works (format=count 2.7 s, format=csv
+    # 1.4 s); plain http also works (0.6 s). Earlier probe timeouts were
+    # transient, not TLS-related. The fetcher uses https first, falls back to
+    # http on transport errors (recorded in the retry log), and spaces all
+    # requests 1.1 s apart.
+    base_url: "https://www.crystallography.net/cod/"
+    fallback_base_url: "http://www.crystallography.net/cod/"
+    formula_order: "Hill (true Hill order — 'Cl Na' → 36 hits for NaCl, 'Na Cl' → 0)"
+    ambient_temp_K: [270, 310]        # _diffrn_ambient_temperature filter (or missing)
+    exclude_flagged_errors: true      # verified: COD excludes error entries server-side by default
+    max_per_case: 5
+    rank_by: ["_refine_ls_R_factor_gt asc", "publication year desc"]
+    max_requests_per_s: 1             # be conservative (rule 6)
+    cache_dir: cif_validation/03_reference_cod/_cache/
+
+comparison:
+  strict: { ltol: 0.2, stol: 0.3, angle_tol: 5 }
+  loose:  { ltol: 0.3, stol: 0.5, angle_tol: 10 }
+  symprec_sweep: [0.001, 0.01, 0.05, 0.1]
+  lat_exact_pct: 1.0                  # EXACT threshold (F.3) [REC] starting point
+  lat_good_pct: 3.0                   # GOOD threshold  (F.3) [REC] starting point
+  doped_composition_drift_gate_pct: 3.0
+  xrd: { wavelength: CuKa, sigma_deg: 0.15, range_2theta: [10, 90], step: 0.02 }
+
+generation_settings_to_record:         # E.2
+  - seed
+  - space_group_conditioning
+  - temperature
+  - top_k
+  - samples_per_iteration
+  - max_new_tokens
+  - fmax
+  - steps
+  - relaxer
+  - symprec
+  - device
+  - wall_time_s
+  - trace
+  - error_code
+  - http_status
+  - source
+  - tier
+  - is_reliable
+  - representation
+  - is_ordered
+  - x_target
+  - x_real
+
+honesty:
+  no_fabricated_numbers: true
+  n_per_family: 5
+  no_p_values: true                   # F.6: n=5, show distributions instead
+  report_baseline_gap_next_to_pipeline_error: true

@@ -1,0 +1,41 @@
+case_id,family,family_name,formula,target_sg_hint,polymorph_star,why_in_set
+U01,F1,Rock-salt simple cubic,NaCl,225,,smallest realistic case
+U02,F1,Rock-salt simple cubic,MgO,225,,"oxide, charge +/-2"
+U03,F1,Rock-salt simple cubic,LiF,225,,light atoms
+U04,F1,Rock-salt simple cubic,KBr,225,,heavy halide
+U05,F1,Rock-salt simple cubic,PbS,225,,chalcogenide in rock-salt
+U06,F2,Fluorite / antifluorite,CaF2,225,,classic fluorite
+U07,F2,Fluorite / antifluorite,CeO2,225,,host for D03
+U08,F2,Fluorite / antifluorite,Li2O,225,,"antifluorite, Li-ion relevant"
+U09,F2,Fluorite / antifluorite,Li2S,225,,antifluorite
+U10,F2,Fluorite / antifluorite,BaF2,225,,larger cation
+U11,F3,Tetrahedral semiconductors,ZnS,216,*,"both phases real; CN identical, only SG/stacking differs"
+U12,F3,Tetrahedral semiconductors,ZnO,186,*,"wurtzite stable, ZB metastable"
+U13,F3,Tetrahedral semiconductors,GaN,186,*,wurtzite vs ZB
+U14,F3,Tetrahedral semiconductors,GaAs,216,,zincblende
+U15,F3,Tetrahedral semiconductors,AlN,186,*,wurtzite
+U16,F4,Perovskites,SrTiO3,221,,ideal cubic
+U17,F4,Perovskites,BaTiO3,,*,cubic / tetragonal / orthorhombic / rhombohedral phases
+U18,F4,Perovskites,CaTiO3,62,,Pnma tilts; symprec sensitivity
+U19,F4,Perovskites,CsPbBr3,,*,"halide perovskite, phase-dependent"
+U20,F4,Perovskites,BiFeO3,161,,R3c polar
+U21,F5,Spinels,MgAl2O4,227,,mostly normal
+U22,F5,Spinels,Fe3O4,227,,inverse
+U23,F5,Spinels,NiFe2O4,227,,inverse (strong OSPE of Ni2+)
+U24,F5,Spinels,ZnFe2O4,227,,normal
+U25,F5,Spinels,LiMn2O4,227,*,"Mn3+ Jahn-Teller, low-T distortion"
+U26,F6,Large-cell frameworks,Y3Al5O12,230,,"garnet, 160 atoms conventional"
+U27,F6,Large-cell frameworks,Li7La3Zr2O12,,*,cubic (230) vs tetragonal (142)
+U28,F6,Large-cell frameworks,NaZr2(PO4)3,,*,"NASICON, rhombohedral/monoclinic"
+U29,F6,Large-cell frameworks,LiTi2(PO4)3,167,,NASICON host for D10
+U30,F6,Large-cell frameworks,Li6PS5Cl,216,,argyrodite electrolyte
+U31,F7,Polymorph-rich oxides/cathodes,TiO2,136,*,"rutile target; anatase 141, brookite 61"
+U32,F7,Polymorph-rich oxides/cathodes,ZrO2,14,*,"monoclinic target; tetragonal, cubic"
+U33,F7,Polymorph-rich oxides/cathodes,Al2O3,167,,corundum
+U34,F7,Polymorph-rich oxides/cathodes,LiCoO2,166,*,layered; other polytypes/spinel-like
+U35,F7,Polymorph-rich oxides/cathodes,LiFePO4,62,,olivine
+U36,F8,"Intermetallics, element, layered",Cu3Au,221,,ordered alloy
+U37,F8,"Intermetallics, element, layered",NiAl,221,,B2
+U38,F8,"Intermetallics, element, layered",MgCu2,227,,Laves
+U39,F8,"Intermetallics, element, layered",Si,227,,"elemental, covalent"
+U40,F8,"Intermetallics, element, layered",MoS2,194,*,"2H vs 1T vs 3R, van der Waals"

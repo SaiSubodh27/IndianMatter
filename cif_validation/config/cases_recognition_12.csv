@@ -1,0 +1,13 @@
+case_id,input_text,expected_behaviour
+R01,LLZO,Li7La3Zr2O12 (acronym)
+R02,lifepo4 cathode material 99%,LiFePO4 (noise + case)
+R03,NMC811,LiNi0.8Mn0.1Co0.1O2 (acronym encodes ratio)
+R04,"Li1+xAlxTi2-x(PO4)3, x = 0.3","Li1.3Al0.3Ti1.7P3O12, classified doped"
+R05,perovskite,needs input / structure-type hint; must not silently guess a formula
+R06,X2O3,E201 pseudo-element
+R07,C60@Li,E102 unsupported syntax
+R08,5 wt% Al in ZnO,E102 / out of scope
+R09,co,E204 or needs-input (Co vs CO)
+R10,Li0.5CoO2,not doped (delithiated)
+R11,Fe0.95O,not doped (non-stoichiometric)
+R12,,E101
