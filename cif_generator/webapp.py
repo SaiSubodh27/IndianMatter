@@ -64,6 +64,7 @@ class GenerationRequest(BaseModel):
     polymorph_policy: str = Field("ask", description="P10: 'ask' (UI picker) | 'lowest_ehull' | 'experimental_first' (batch auto-pick)")
     disable_db_search: bool = Field(False, description="Leave-out mode: skip the external database search AND the result cache, so no database structure can leak into the result (validation Mode B)")
     seed: Optional[int] = Field(None, description="Random seed: seeds Python/NumPy/Torch RNGs for a reproducible run; None = unseeded (legacy behaviour)")
+    n_configs: int = Field(0, description="0 = legacy behaviour (one ordered config). K>0 = enumerate up to K ordered configurations ranked by Ewald energy for the doped branch; all K are returned in 'enumerated_configs' (validation Mode C)")
 
 
 class ParseFormulaRequest(BaseModel):
@@ -506,6 +507,7 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
             polymorph_policy=(req.polymorph_policy or "ask"),
             disable_db_search=bool(req.disable_db_search),
             seed=req.seed,
+            n_configs=int(req.n_configs or 0),
         )
     except Exception as e:
         log.error(f"Pipeline execution error: {e}", exc_info=True)
@@ -830,6 +832,8 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
         "trace": getattr(result, "trace", []),
         "is_ordered": getattr(result, "is_ordered", None),
         "representation": getattr(result, "representation", None),
+        "vca_cif_string": getattr(result, "vca_cif_string", None),
+        "enumerated_configs": getattr(result, "enumerated_configs", None),
         "validation_report": getattr(result, "validation_report", None),
         "default_choice_reason": getattr(result, "default_choice_reason", None),
     }

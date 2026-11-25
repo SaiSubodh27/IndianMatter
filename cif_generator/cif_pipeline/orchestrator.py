@@ -126,6 +126,7 @@ def run_pipeline(
     polymorph_policy: str = "ask",
     disable_db_search: bool = False,
     seed: Optional[int] = None,
+    n_configs: int = 0,
 ) -> PipelineResult:
 
     # --- Input guard: reject empty / whitespace-only / None inputs ---
@@ -511,20 +512,64 @@ def run_pipeline(
     # --- P5: order disordered output BEFORE relaxation when requested ---
     doped_representation = "ordered" if doped_structure.is_ordered else "VCA"
     x_real_note = ""
+    # Mode C (validation): keep the pre-ordering VCA/average CIF so callers can
+    # compare the average structure against disordered (COD) references.
+    vca_cif_string = None if doped_structure.is_ordered else structure_to_cif(doped_structure)
+    enumerated_configs = None
     if not doped_structure.is_ordered and ordered_output:
         _t_order = time.perf_counter()
         try:
             from pymatgen.transformations.advanced_transformations import OrderDisorderedStructureTransformation
             if len(doped_structure) <= 200:  # supercell atom cap (P5)
-                ordered_s = OrderDisorderedStructureTransformation() \
-                    .apply_transformation(doped_structure)
+                transformer = OrderDisorderedStructureTransformation()
+                ordered_s = None
+                if n_configs and n_configs > 1:
+                    # n_configs (validation Mode C): ask pymatgen for up to K
+                    # configurations ranked by Ewald energy instead of a single
+                    # one; the lowest-energy configuration stays the output and
+                    # all K are returned for ensemble comparisons.
+                    try:
+                        ranked = transformer.apply_transformation(
+                            doped_structure, return_ranked_list=int(n_configs))
+                        pairs = []
+                        for entry in ranked or []:
+                            st = entry.get("structure") if isinstance(entry, dict) else entry
+                            if st is None:
+                                continue
+                            energy = entry.get("energy") if isinstance(entry, dict) else None
+                            pairs.append((st, energy))
+                        if pairs:
+                            ordered_s = pairs[0][0]
+                            enumerated_configs = [
+                                {"rank": i + 1, "ewald_energy": e,
+                                 "cif_string": structure_to_cif(st)}
+                                for i, (st, e) in enumerate(pairs)
+                            ]
+                    except Exception as rank_err:
+                        trace.record("S9_ordering", "warn",
+                                     message=(f"ranked enumeration unavailable "
+                                              f"({type(rank_err).__name__}: {rank_err}); "
+                                              f"falling back to a single ordered config"),
+                                     ms=(time.perf_counter() - _t_order) * 1000)
+                        enumerated_configs = None
+                if ordered_s is None:
+                    ordered_s = transformer.apply_transformation(doped_structure)
                 doped_structure = ordered_s
                 doped_representation = "ordered"
-                trace.record(
-                    "S9_ordering", "ok",
-                    ms=(time.perf_counter() - _t_order) * 1000,
-                    message=f"disordered output ordered via Ewald enum ({len(ordered_s)} atoms)",
-                )
+                if enumerated_configs:
+                    trace.record(
+                        "S9_ordering", "ok",
+                        ms=(time.perf_counter() - _t_order) * 1000,
+                        message=(f"disordered output ordered via Ewald enum ({len(ordered_s)} atoms); "
+                                 f"{len(enumerated_configs)} config(s) enumerated (K={int(n_configs)})"),
+                        data={"n_configs_enumerated": len(enumerated_configs)},
+                    )
+                else:
+                    trace.record(
+                        "S9_ordering", "ok",
+                        ms=(time.perf_counter() - _t_order) * 1000,
+                        message=f"disordered output ordered via Ewald enum ({len(ordered_s)} atoms)",
+                    )
             else:
                 x_real_note = "ordered-output cap (200 atoms) reached; returning the VCA average"
                 trace.record("S9_ordering", "warn", code=ErrorCode.E914,
@@ -547,6 +592,8 @@ def run_pipeline(
             doping_spec=doping_spec,
             is_ordered=bool(doped_structure.is_ordered),
             representation=doped_representation,
+            vca_cif_string=vca_cif_string,
+            enumerated_configs=enumerated_configs,
         )
 
     _t = time.perf_counter()
@@ -571,6 +618,8 @@ def run_pipeline(
             doping_spec=doping_spec,
             is_ordered=bool(doped_structure.is_ordered),
             representation=doped_representation,
+            vca_cif_string=vca_cif_string,
+            enumerated_configs=enumerated_configs,
         )
     trace.record(
         "S10_relaxation", "ok" if not getattr(relax_result, "relaxation_skipped", False) else "skipped",
@@ -625,6 +674,8 @@ def run_pipeline(
         doping_spec=doping_spec,
         is_ordered=bool(relax_result.structure.is_ordered),
         representation=doped_representation,
+        vca_cif_string=vca_cif_string,
+        enumerated_configs=enumerated_configs,
         validation_report=_validate_final(relax_result.structure, doping_spec.host_formula, trace),
     )
     if not disable_db_search:

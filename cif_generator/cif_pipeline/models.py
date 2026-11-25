@@ -178,3 +178,7 @@ class PipelineResult:
     representation: Optional[str] = None                           # additive P5: "VCA" | "ordered" | "SQS" | "enumeration" | None
     validation_report: Optional[dict] = None                       # additive P4: validate_structure() report (see validate.py)
     default_choice_reason: Optional[str] = None                    # additive P10: why the default candidate is the default
+    enumerated_configs: Optional[list] = None                     # additive (validation Mode C): up to K ranked ordered configs
+                                                                   #   [{"rank", "ewald_energy", "cif_string"}, ...] lowest Ewald first
+    vca_cif_string: Optional[str] = None                          # additive (validation Mode C): pre-ordering VCA/average CIF,
+                                                                   #   kept so callers can compare the average vs disordered references
