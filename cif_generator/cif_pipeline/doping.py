@@ -48,14 +48,19 @@ def resolve_parent_structure(
     max_iterations: int = 5,
     samples_per_iteration: int = 25,
     mace_model_path: Optional[str] = None,
+    disable_db_search: bool = False,
 ) -> Optional[Structure]:
     """Find (or generate) the undoped parent structure specified in `spec`."""
 
     req_sg = getattr(spec, "space_group", None)
-    match, _all_ext = search_external_databases(
-        spec.host_formula, is_doped=False, doping_spec=None,
-        mp_api_key=mp_api_key, requested_space_group=req_sg, ask_user=ask_user,
-    )
+    if disable_db_search:
+        # Leave-out mode: never touch external databases for the parent either.
+        match, _all_ext = None, []
+    else:
+        match, _all_ext = search_external_databases(
+            spec.host_formula, is_doped=False, doping_spec=None,
+            mp_api_key=mp_api_key, requested_space_group=req_sg, ask_user=ask_user,
+        )
     if match:
         log.info(f"Parent '{spec.host_formula}' found in {match.source} ({match.record_id})")
         return match.structure

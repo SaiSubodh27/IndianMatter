@@ -16,8 +16,8 @@ from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
-from pymatgen.core import Composition, Element
+from pydantic import BaseModel, Field                  #checks is it string or any number before logic 
+from pymatgen.core import Composition, Element         
 
 from cif_pipeline.models import CompoundQuery, PipelineResult, DopingSpec
 from cif_pipeline.orchestrator import run_pipeline
@@ -62,6 +62,7 @@ class GenerationRequest(BaseModel):
     samples_per_iteration: Optional[int] = Field(None, description="Number of samples per iteration")
     ordered_output: bool = Field(True, description="P5: order disordered (VCA/fractional) outputs into a relaxed ordered supercell")
     polymorph_policy: str = Field("ask", description="P10: 'ask' (UI picker) | 'lowest_ehull' | 'experimental_first' (batch auto-pick)")
+    disable_db_search: bool = Field(False, description="Leave-out mode: skip the external database search AND the result cache, so no database structure can leak into the result (validation Mode B)")
 
 
 class ParseFormulaRequest(BaseModel):
@@ -502,6 +503,7 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
             samples_per_iteration=samples_per_iter,
             ordered_output=bool(req.ordered_output),
             polymorph_policy=(req.polymorph_policy or "ask"),
+            disable_db_search=bool(req.disable_db_search),
         )
     except Exception as e:
         log.error(f"Pipeline execution error: {e}", exc_info=True)

@@ -124,6 +124,7 @@ def run_pipeline(
     mace_model_path: Optional[str] = None,
     ordered_output: bool = True,
     polymorph_policy: str = "ask",
+    disable_db_search: bool = False,
 ) -> PipelineResult:
 
     # --- Input guard: reject empty / whitespace-only / None inputs ---
@@ -248,7 +249,14 @@ def run_pipeline(
         },
     )
     _t = time.perf_counter()
-    cached = cache_get(_key)
+    if disable_db_search:
+        # Leave-out mode: the result cache can hold DB-sourced results from an
+        # earlier DB-ON run of the same input, so it must be bypassed too —
+        # otherwise "DB off" would silently serve a database structure.
+        cached = None
+        trace.skipped("S5_cache", "result cache bypassed (disable_db_search=true)")
+    else:
+        cached = cache_get(_key)
     if cached:
         trace.record(
             "S5_cache", "ok",
@@ -270,36 +278,46 @@ def run_pipeline(
             energy=cached.get("energy"),
             max_force=cached.get("max_force"),
         )
-    trace.record(
-        "S5_cache", "ok",
-        ms=(time.perf_counter() - _t) * 1000,
-        data={"hit": False},
-        message="cache miss",
-    )
+    if not disable_db_search:
+        trace.record(
+            "S5_cache", "ok",
+            ms=(time.perf_counter() - _t) * 1000,
+            data={"hit": False},
+            message="cache miss",
+        )
 
     # --- Stage 1: external databases ---
     _t = time.perf_counter()
-    try:
-        ext_match, ext_candidates = search_external_databases(
-            recognized_formula, is_doped, doping_spec, mp_api_key,
-            query.space_group, ask_user,
+    if disable_db_search:
+        ext_match, ext_candidates = None, []
+        trace.record(
+            "S5_external_search", "ok",
+            ms=(time.perf_counter() - _t) * 1000,
+            data={"n_candidates": 0, "matched": False, "disabled": True},
+            message="external database search skipped (disable_db_search=true)",
         )
-    except Exception as ext_err:
-        code = ErrorCode.E602 if "API_KEY" in str(ext_err).upper() or "api key" in str(ext_err).lower() else ErrorCode.E601
-        trace.fail("S5_external_search", code, str(ext_err)[:200],
-                   ms=(time.perf_counter() - _t) * 1000)
-        return _result(
-            cif_string=None,
-            source="failed",
-            notes=f"External database search failed: {ext_err}",
-            normalization_trace=normalization_trace,
-            recognition_result=recognition,
+    else:
+        try:
+            ext_match, ext_candidates = search_external_databases(
+                recognized_formula, is_doped, doping_spec, mp_api_key,
+                query.space_group, ask_user,
+            )
+        except Exception as ext_err:
+            code = ErrorCode.E602 if "API_KEY" in str(ext_err).upper() or "api key" in str(ext_err).lower() else ErrorCode.E601
+            trace.fail("S5_external_search", code, str(ext_err)[:200],
+                       ms=(time.perf_counter() - _t) * 1000)
+            return _result(
+                cif_string=None,
+                source="failed",
+                notes=f"External database search failed: {ext_err}",
+                normalization_trace=normalization_trace,
+                recognition_result=recognition,
+            )
+        trace.record(
+            "S5_external_search", "ok",
+            ms=(time.perf_counter() - _t) * 1000,
+            data={"n_candidates": len(ext_candidates), "matched": ext_match is not None},
         )
-    trace.record(
-        "S5_external_search", "ok",
-        ms=(time.perf_counter() - _t) * 1000,
-        data={"n_candidates": len(ext_candidates), "matched": ext_match is not None},
-    )
     if ext_match:
         ext_result = _result(
             cif_string=ext_match.structure.to(fmt="cif"),
@@ -385,7 +403,8 @@ def run_pipeline(
             code=None if result.cif_string else _generation_failure_code(result),
             message=result.notes[:200],
         )
-        cache_put(_key, result)  # no-op unless a CIF was produced
+        if not disable_db_search:
+            cache_put(_key, result)  # no-op unless a CIF was produced
         result.trace = trace.to_json()
         result.normalization_trace = normalization_trace
         result.recognition_result = recognition
@@ -409,6 +428,7 @@ def run_pipeline(
         max_iterations=max_iterations,
         samples_per_iteration=samples_per_iteration,
         mace_model_path=mace_model_path,
+        disable_db_search=disable_db_search,
     )
     if parent_structure is None:
         trace.fail(
@@ -584,5 +604,6 @@ def run_pipeline(
         representation=doped_representation,
         validation_report=_validate_final(relax_result.structure, doping_spec.host_formula, trace),
     )
-    cache_put(_key, doped_final)
+    if not disable_db_search:
+        cache_put(_key, doped_final)
     return doped_final
