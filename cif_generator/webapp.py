@@ -63,6 +63,7 @@ class GenerationRequest(BaseModel):
     ordered_output: bool = Field(True, description="P5: order disordered (VCA/fractional) outputs into a relaxed ordered supercell")
     polymorph_policy: str = Field("ask", description="P10: 'ask' (UI picker) | 'lowest_ehull' | 'experimental_first' (batch auto-pick)")
     disable_db_search: bool = Field(False, description="Leave-out mode: skip the external database search AND the result cache, so no database structure can leak into the result (validation Mode B)")
+    seed: Optional[int] = Field(None, description="Random seed: seeds Python/NumPy/Torch RNGs for a reproducible run; None = unseeded (legacy behaviour)")
 
 
 class ParseFormulaRequest(BaseModel):
@@ -504,6 +505,7 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
             ordered_output=bool(req.ordered_output),
             polymorph_policy=(req.polymorph_policy or "ask"),
             disable_db_search=bool(req.disable_db_search),
+            seed=req.seed,
         )
     except Exception as e:
         log.error(f"Pipeline execution error: {e}", exc_info=True)

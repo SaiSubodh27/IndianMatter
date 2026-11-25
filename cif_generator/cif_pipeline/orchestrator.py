@@ -125,12 +125,32 @@ def run_pipeline(
     ordered_output: bool = True,
     polymorph_policy: str = "ask",
     disable_db_search: bool = False,
+    seed: Optional[int] = None,
 ) -> PipelineResult:
 
     # --- Input guard: reject empty / whitespace-only / None inputs ---
     # (QA §1.6) — this must happen before classification so downstream stages
     # never receive an unparseable formula string.
     trace = Trace()
+
+    # --- Reproducibility (validation Modes A/B/E) --------------------------------
+    # An explicit seed arms every global RNG the pipeline can draw from:
+    # Python's `random`, NumPy's global RNG (spinel_build site permutations use
+    # np.random.permutation) and Torch's RNG (CrystaLLM sampling). Locally-seeded
+    # RNGs (RandomState(seed)/default_rng(seed)) keep their own request params.
+    # seed=None preserves the legacy unseeded behaviour exactly.
+    if seed is not None:
+        import random as _random
+        import numpy as _np
+        _random.seed(seed)
+        _np.random.seed(seed % (2 ** 32))
+        try:
+            import torch as _torch
+            _torch.manual_seed(seed)
+        except Exception:                       # torch optional at this stage
+            pass
+        trace.record("S0_seed", "ok", data={"seed": seed},
+                     message=f"python/numpy/torch RNGs seeded with {seed}")
 
     def _result(**kwargs):
         """Local PipelineResult factory that always carries the per-step trace."""
@@ -246,6 +266,9 @@ def run_pipeline(
             "sg": query.space_group,
             "max_iter": max_iterations,
             "samples": samples_per_iteration,
+            # an explicit seed must not share cache entries with other seeds
+            # (None keeps the legacy key so existing cache entries still hit)
+            **({"seed": seed} if seed is not None else {}),
         },
     )
     _t = time.perf_counter()
