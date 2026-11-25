@@ -35,6 +35,7 @@ Set-Location E:\IndianMatter
 & $py scripts\validation\tests\flag_nconfigs_test.py
 & $py scripts\validation\tests\flag_representation_test.py
 & $py scripts\validation\tests\http_smoke_test.py
+& $py scripts\validation\tests\test_report_math.py
 
 # 1. references (MP + COD, cached on disk)
 & $py scripts\validation\01_fetch_references.py
@@ -76,3 +77,17 @@ Pipeline code is otherwise frozen: every run records the git sha from
   (`--no-gpu` is a no-op here).
 - Reference data is cached under `02_reference_mp/_cache/` and
   `03_reference_cod/_cache/`; MP ≤ 20 req/s, COD 1.1 s between requests.
+- COD is queried per spaced Hill formula (`Cl Na`, `Ce O2`); formulas that
+  return nothing are retried as an element-set query (`el1..el8` sorted
+  symbols). HTTPS is tried first, plain HTTP is a logged fallback.
+- COD CIFs that pymatgen rejects at the default `occupancy_tolerance` because a
+  solid solution is stored as two full-occupancy species on one site are retried
+  at `occupancy_tolerance=2.0`; the tolerance used is recorded per entry.
+- Oxidation-state decorations in COD CIFs are stripped before any comparison
+  (otherwise `StructureMatcher` is asymmetric).
+- Ordered polymorphs are clustered with `StructureMatcher` on primitive,
+  plain-element cells; disordered ones by space group + volume/atom within 5 %
+  (approximation, recorded in `reference_polymorphs.json`).
+- MP reference sets for polymorph-rich compounds are capped at the 150
+  lowest-E_hull entries (recorded in the case notes) so clustering stays
+  tractable.

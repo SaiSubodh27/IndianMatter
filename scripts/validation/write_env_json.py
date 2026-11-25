@@ -29,13 +29,21 @@ def dotenv_key():
 
 
 def main():
+    from importlib import metadata
     pkgs = {}
+    dist_names = {"mp_api": "mp-api"}
     for m in ["numpy", "scipy", "pymatgen", "mp_api", "ase", "mace", "spglib",
               "torch", "fastapi", "uvicorn", "pydantic", "requests",
               "matplotlib", "pytest"]:
         try:
             mod = __import__(m)
-            pkgs[m] = getattr(mod, "__version__", "unknown")
+            version = getattr(mod, "__version__", None)
+            if not version:
+                try:
+                    version = metadata.version(dist_names.get(m, m))
+                except Exception:
+                    version = None
+            pkgs[m] = version or "unknown (no version attribute/metadata)"
         except Exception as e:
             pkgs[m] = f"NOT INSTALLED ({type(e).__name__})"
 

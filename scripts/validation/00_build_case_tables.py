@@ -68,31 +68,68 @@ UNDOPED = [
 # ------------------------------------------------------------------ PART D.2
 # case_id, request_formula, parent, dopant_replaced_expected, cn_expected,
 # compensation, special_test, star (all-four-representations cases marked)
+# Machine-readable additions (agent design, recorded in the report):
+#   parent_formula      - host formula used for MP/COD parent reference lookups
+#   vegard_end_members  - isostructural end members for the Vegard baseline,
+#                         'A|B' (empty = no meaningful end-member pair; reason
+#                         in vegard_note)
+#   vegard_weights      - interpolation weights for the target composition,
+#                         'wA|wB'
+#   vegard_note         - why Vegard applies / does not apply
 DOPED = [
     ("D01", "Li6.5La3Zr1.5Ta0.5O12", "LLZO garnet", "Ta5+ -> Zr4+", "6",
-     "Li vacancies (0.5 per f.u.)", "large cell, parent polymorph (cubic)", ""),
+     "Li vacancies (0.5 per f.u.)", "large cell, parent polymorph (cubic)", "",
+     "Li7La3Zr2O12", "Li7La3Zr2O12|Li5La3Ta2O12", "0.75|0.25",
+     "target = 0.75*LLZO + 0.25*Li5La3Ta2O12 (charge-neutral Ta end member); "
+     "the extra 0.5 Li in the target is vacancy compensation, off the Vegard line"),
     ("D02", "Li6.25Al0.25La3Zr2O12", "LLZO", "Al3+ -> Li+", "4",
-     "3 Li lost per Al", "tiny x => supercell cap / x_real", ""),
+     "3 Li lost per Al", "tiny x => supercell cap / x_real", "",
+     "Li7La3Zr2O12", "", "",
+     "Al3+ replaces Li+; LiAlO2 is not a garnet, so no isostructural Al end member"),
     ("D03", "Ce0.8Sm0.2O1.9", "CeO2 fluorite", "Sm3+ -> Ce4+", "8",
-     "O vacancies (0.1 per f.u.)", "all four representations", "C2"),
+     "O vacancies (0.1 per f.u.)", "all four representations", "C2",
+     "CeO2", "", "",
+     "SmO2 is not a stable fluorite end member; the O-vacancy compensation puts "
+     "the target off any two-end-member line"),
     ("D04", "Zr0.92Y0.08O1.96", "ZrO2", "Y3+ -> Zr4+", "8 in cubic",
-     "O vacancies", "parent polymorph choice (monoclinic default vs cubic needed)", ""),
+     "O vacancies", "parent polymorph choice (monoclinic default vs cubic needed)", "",
+     "ZrO2", "", "",
+     "Y2O3 is bixbyite (not fluorite); no isostructural Y end member for YSZ"),
     ("D05", "Zn0.97Al0.03O", "ZnO wurtzite", "Al3+ -> Zn2+", "4",
-     "electronic (no vacancy)", "3% => x_real rounding / E914", ""),
+     "electronic (no vacancy)", "3% => x_real rounding / E914", "",
+     "ZnO", "", "",
+     "Al2O3 corundum is not isostructural with wurtzite ZnO"),
     ("D06", "Ba0.5Sr0.5TiO3", "BaTiO3 / SrTiO3", "Sr/Ba mixed A-site", "12",
-     "none (isovalent)", "no spurious vacancies; all four representations", "C2"),
+     "none (isovalent)", "no spurious vacancies; all four representations", "C2",
+     "BaTiO3", "BaTiO3|SrTiO3", "0.5|0.5",
+     "classic isovalent perovskite solid solution"),
     ("D07", "La0.7Sr0.3MnO3", "LaMnO3", "Sr2+ -> La3+ (A-site)", "A-site",
-     "Mn3+/Mn4+ electronic", "Jahn-Teller regime", ""),
+     "Mn3+/Mn4+ electronic", "Jahn-Teller regime", "",
+     "LaMnO3", "LaMnO3|SrMnO3", "0.7|0.3",
+     "both end members are perovskites; Mn valence is electronic compensation"),
     ("D08", "LiNi0.5Mn1.5O4", "LiMn2O4 spinel", "Ni2+ -> Mn", "6",
-     "Mn4+", "ordered P4332 vs disordered Fd-3m polymorph", ""),
+     "Mn4+", "ordered P4332 vs disordered Fd-3m polymorph", "",
+     "LiMn2O4", "", "",
+     "no stable isostructural Ni end member in MP; target is itself a "
+     "stoichiometric spinel end member"),
     ("D09", "Co0.5Zn0.5Fe2O4", "CoFe2O4 spinel", "Zn2+ -> tetrahedral A", "4",
-     "cation redistribution", "inversion lambda", ""),
+     "cation redistribution", "inversion lambda", "",
+     "CoFe2O4", "CoFe2O4|ZnFe2O4", "0.5|0.5",
+     "both end members are cubic spinels"),
     ("D10", "Li1.3Al0.3Ti1.7(PO4)3", "LiTi2(PO4)3 NASICON", "Al3+ -> Ti4+", "6",
-     "Li interstitial", "NASICON family", ""),
+     "Li interstitial", "NASICON family", "",
+     "LiTi2(PO4)3", "", "",
+     "AlPO4 is not NASICON; the interstitial-Li compensation puts the target "
+     "off any two-end-member line"),
     ("D11", "LiNi1/3Mn1/3Co1/3O2", "layered LiCoO2", "Ni, Mn -> Co", "6",
-     "none", "multi-cation TM layer", ""),
+     "none", "multi-cation TM layer", "",
+     "LiCoO2", "LiCoO2|LiNi0.5Mn0.5O2", "0.6667|0.3333",
+     "target = (2/3)*LiCoO2 + (1/3)*LiNi0.5Mn0.5O2, both layered R-3m"),
     ("D12", "Ti0.95Nb0.05O2", "TiO2", "Nb5+ -> Ti4+", "6",
-     "electronic or Ti vacancy", "rutile vs anatase parent; all four representations", "C2"),
+     "electronic or Ti vacancy", "rutile vs anatase parent; all four representations", "C2",
+     "TiO2", "TiO2|NbO2", "0.95|0.05",
+     "both end members are rutile-type (P4_2/mnm); charge compensation is "
+     "electronic"),
 ]
 
 # ------------------------------------------------------------------ PART D.3
@@ -137,7 +174,9 @@ def main() -> int:
     write_csv(
         out / "cases_doped_12.csv",
         ["case_id", "request_formula", "parent", "dopant_replaced_expected",
-         "cn_expected", "compensation", "special_test", "c2_sweep"],
+         "cn_expected", "compensation", "special_test", "c2_sweep",
+         "parent_formula", "vegard_end_members", "vegard_weights",
+         "vegard_note"],
         DOPED,
     )
     write_csv(
