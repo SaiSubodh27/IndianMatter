@@ -50,6 +50,8 @@ class DopantRequest:
     base_family: Optional[str] = None           # override auto-detection
     application: Optional[str] = None           # "mlip" | "dft" | "xrd" | "screening" | ...
     technique: Optional[str] = None             # "vca" | "ordered" | "sqs" | "enumerate" | "ensemble"
+    representation: Optional[str] = None        # validation Mode C2 sweep: "vca" | "enumeration" | "sqs" | "ewald_mc"
+                                                #   (routes through doping_toolkit.build_doped; overrides "technique")
     inversion: Any = None                       # scalar λ or {cation: λ}
     synthesis: Optional[str] = None
     ordering_suspected: bool = False            # use cluster-expansion+MC ordering
@@ -118,6 +120,34 @@ def _nominal_charge(el: str) -> float:
     q = NOMINAL_CHARGES.get(el)
     if q is None:
         q = 3.0 if el in ("Fe", "Al", "Cr") else 2.0
+    return q
+
+
+def _formal_charge_map(structure: Structure, host: str,
+                       dopant: str) -> Dict[str, int]:
+    """Formal charges for the Ewald MC sweep (validation Mode C2).
+
+    Host and dopant take the pipeline's nominal charges; common anions are
+    fixed (O/S/Se/Te = -2, F/Cl/Br/I = -1) and any other element falls back to
+    the same nominal-charge table. This is a formal-charge approximation for
+    ordering energies, not a ground-truth charge assignment.
+    """
+    import re as _re
+    host_sym = _re.sub(r"[^A-Za-z]", "", str(host or ""))
+    dopant_sym = _re.sub(r"[^A-Za-z]", "", str(dopant or ""))
+    q: Dict[str, int] = {}
+    for el in structure.composition.elements:
+        sym = el.symbol
+        if sym == host_sym:
+            q[sym] = int(round(_nominal_charge(host_sym)))
+        elif sym == dopant_sym:
+            q[sym] = int(round(_nominal_charge(dopant_sym)))
+        elif sym in ("O", "S", "Se", "Te"):
+            q[sym] = -2
+        elif sym in ("F", "Cl", "Br", "I"):
+            q[sym] = -1
+        else:
+            q[sym] = int(round(_nominal_charge(sym)))
     return q
 
 
@@ -389,6 +419,25 @@ def generate_doped_cif(
                    f"supported range (0, 2) per formula unit."),
             provenance=provenance)
 
+    # --- representation sweep flag (validation Mode C2): fail fast -----------
+    # Validate the value and its required host_site_species before any family
+    # classification, plan or database work, so a bad request never costs a
+    # parent lookup. The spinel/host-specific rejections come later, once the
+    # family is known.
+    if getattr(request, "representation", None):
+        if request.representation not in ("vca", "enumeration", "sqs", "ewald_mc"):
+            return DopedCifResult(
+                status="unsupported",
+                notes=(f"unknown representation '{request.representation}'; "
+                       f"choose from vca, enumeration, sqs, ewald_mc"),
+                provenance=provenance)
+        if not request.host_site_species:
+            return DopedCifResult(
+                status="needs_input",
+                notes=("the representation sweep needs host_site_species — the "
+                       "parent element the dopant replaces (e.g. 'Ce' for Sm:CeO2)"),
+                provenance=provenance)
+
     # --- Stage 1: family -----------------------------------------------------
     if parent is not None:
         fam = classify_family(formula=request.host_formula, structure=parent)
@@ -402,6 +451,21 @@ def generate_doped_cif(
         "method": fam.method, "confidence": fam.confidence,
         "mobile_species": fam.mobile_species, "sites_per_fu": fam.sites_per_formula_unit,
     }
+
+    # --- representation sweep flag (validation Mode C2) ------------------------
+    # Non-spinel hosts dispatch to _generate_representation inside
+    # _generate_general (vca / enumeration / sqs / ewald_mc re-decorating the
+    # plan's built structure). The spinel path has no ewald_mc engine, so the
+    # flag is rejected honestly there instead of silently returning some other
+    # representation.
+    if getattr(request, "representation", None) and fam.family == "spinel":
+        return DopedCifResult(
+            status="unsupported", family=fam,
+            notes=(f"representation '{request.representation}' is implemented for "
+                   f"non-spinel hosts (validation Mode C2: D03/D06/D12); spinel "
+                   f"requests must use 'technique'"),
+            provenance=provenance,
+        )
 
     if fam.family != "spinel":
         # Non-spinel path requires a parent structure for the universal engine.
@@ -888,6 +952,9 @@ def _generate_general(request, parent, fam, provenance, warnings) -> DopedCifRes
                               notes=str(pl.get("questions") or pl.get("reason")),
                               provenance=provenance)
     struct, rep = gd_build(parent, pl, seed=request.seed)
+    if getattr(request, "representation", None):
+        return _generate_representation(request, struct, pl, fam,
+                                        provenance, warnings)
     cif = _cif_with_tag(struct, "ordered", request.seed)
     return DopedCifResult(
         status="ok", best_cif=cif, cifs=[cif], representation="ordered",
@@ -896,6 +963,77 @@ def _generate_general(request, parent, fam, provenance, warnings) -> DopedCifRes
             "k": pl.get("k"), "min_image_A": pl.get("min_image_A"),
             "natoms": pl.get("natoms")}},
         notes=f"{fam.family} host via universal engine; {rep['natoms']} atoms",
+    )
+
+
+def _generate_representation(request, base, plan, fam, provenance,
+                             warnings) -> DopedCifResult:
+    """Representation sweep (validation Mode C2) on the general path.
+
+    One base structure (the plan's ordered build) is re-decorated per requested
+    representation so the sweep differs only in representation:
+      vca         -> doping_toolkit.make_vca — fractional average; a single
+                     output (K not applicable, recorded as such)
+      enumeration -> representation.build_enumerate — bounded at 5000 configs
+                     (above that it falls back to SQS seeds, recorded as-is)
+      sqs         -> representation.build_sqs — warren-cowley scored, pure
+                     Python (icet has no Windows wheel in this environment)
+      ewald_mc    -> doping_toolkit.ewald_monte_carlo — Metropolis on REAL
+                     Ewald energies (the only true Ewald MC in the codebase;
+                     ordering.py's MC uses a Coulomb surrogate)
+    Up to K=3 configurations are returned in `cifs` (best first), as C2 asks.
+    """
+    rep_name = request.representation
+    host = request.host_site_species
+    dopant = request.dopant_element
+    K = 3
+    seed = int(request.seed or 0)
+    engines = {"vca": "make_vca", "enumeration": "build_enumerate",
+               "sqs": "build_sqs", "ewald_mc": "ewald_monte_carlo"}
+
+    from .representation import sweep_representations
+    try:
+        outputs = sweep_representations(
+            base, host, dopant, rep_name, seed=seed, k=K,
+            oxi_map=_formal_charge_map(base, host, dopant))
+    except Exception as e:
+        return DopedCifResult(
+            status="failed", family=fam,
+            notes=f"representation '{rep_name}' failed: {type(e).__name__}: {e}",
+            provenance=provenance)
+
+    cifs, cfg_meta = [], []
+    for k, (s, meta) in enumerate(outputs):
+        cifs.append(_cif_with_tag(s, f"{rep_name}_cfg{k}", seed + k))
+        cfg_meta.append({"rank": k + 1, **meta})
+    provenance["representation_outputs"] = {
+        "request_representation": rep_name,
+        "engine": engines[rep_name],
+        "k_requested": K,
+        "n_configs": len(cifs),
+        "configs": cfg_meta,
+        "base_plan": {"k": plan.get("k"), "natoms": plan.get("natoms"),
+                      "min_image_A": plan.get("min_image_A")},
+    }
+    checks = [_roundtrip_ok(cifs[k], outputs[k][0]) for k in range(len(cifs))]
+
+    bits = [f"{fam.family} host re-decorated as '{rep_name}' "
+            f"({engines[rep_name]} engine) on the plan build",
+            f"{len(cifs)} config(s) of K={K}"]
+    if rep_name == "vca":
+        bits.append("VCA is a single disordered average (K not applicable)")
+    if rep_name == "enumeration" and cfg_meta and \
+            cfg_meta[0].get("mode_actual") == "sqs":
+        bits.append("enumeration exceeded max_configs and fell back to SQS "
+                    "seeds (recorded as-is)")
+    if rep_name == "ewald_mc":
+        bits.append("Ewald Metropolis on a formal-charge decorated cell")
+    if any(c.status != "pass" for c in checks):
+        bits.append(f"roundtrip: {[(c.name, c.status) for c in checks]}")
+    return DopedCifResult(
+        status="ok", best_cif=cifs[0], cifs=cifs,
+        representation=rep_name, family=fam, checks=checks,
+        provenance=provenance, notes="; ".join(bits),
     )
 
 

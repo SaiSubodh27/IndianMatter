@@ -127,6 +127,7 @@ def run_pipeline(
     disable_db_search: bool = False,
     seed: Optional[int] = None,
     n_configs: int = 0,
+    representation: Optional[str] = None,
 ) -> PipelineResult:
 
     # --- Input guard: reject empty / whitespace-only / None inputs ---
@@ -172,6 +173,22 @@ def run_pipeline(
             ),
         )
     trace.record("S1_input_guard", "ok", ms=(time.perf_counter() - _t) * 1000)
+
+    # --- representation flag: validate the value before any further work -----
+    # An unknown value must fail instantly, before recognition/classification
+    # (a doped formula can trigger a site-disambiguation ask, which over HTTP
+    # would otherwise block on a UI answer for a request that is invalid anyway).
+    if representation and representation not in ("vca", "enumeration", "sqs", "ewald_mc"):
+        trace.fail(
+            "S9_representation", ErrorCode.E101,
+            f"unknown representation '{representation}'",
+        )
+        return _result(
+            cif_string=None,
+            source="failed",
+            notes=(f"unknown representation '{representation}'; choose from "
+                   f"vca, enumeration, sqs, ewald_mc"),
+        )
 
     # --- Stage 0: Compound Recognition ---
     # Normalize noise, extract formula from conversational text, resolve algebraic notation,
@@ -259,6 +276,24 @@ def run_pipeline(
         data={"search_key": search_key},
     )
 
+    # --- representation sweep flag (validation Mode C2): fail fast -----------
+    # The sweep re-decorates a DOPED structure; the value was already checked
+    # before recognition, so here only the input kind remains to verify.
+    if representation:
+        if not is_doped:
+            trace.fail(
+                "S9_representation", ErrorCode.E101,
+                f"representation='{representation}' on an undoped input",
+            )
+            return _result(
+                cif_string=None,
+                source="failed",
+                notes=(f"representation='{representation}' applies to doped formulas "
+                       f"only, but the input was classified as undoped."),
+                normalization_trace=normalization_trace,
+                recognition_result=recognition,
+            )
+
     # --- Stage 1b: result cache (P2) — checked BEFORE any network call ---
     _key = cache_key(
         search_key,
@@ -279,6 +314,13 @@ def run_pipeline(
         # otherwise "DB off" would silently serve a database structure.
         cached = None
         trace.skipped("S5_cache", "result cache bypassed (disable_db_search=true)")
+    elif representation:
+        # A representation sweep must see the real pipeline, not an earlier
+        # run's cached output; sweep results return before cache_put, so they
+        # can never be served to a later non-sweep request either.
+        cached = None
+        trace.skipped("S5_cache",
+                      f"result cache bypassed (representation='{representation}' sweep)")
     else:
         cached = cache_get(_key)
     if cached:
@@ -508,6 +550,96 @@ def run_pipeline(
         message="" if doped_validation.is_valid else doped_validation.notes[:200],
         data={"occupancy_sum": doped_validation.occupancy_sum},
     )
+
+    # --- representation sweep (validation Mode C2) ---------------------------
+    # The flag re-decorates the doped structure into vca / enumeration / sqs /
+    # ewald_mc (the same engines the doped-cif route uses) and returns those
+    # configurations instead of the default order→relax flow. The sweep's own
+    # configurations are the deliverable; the caller relaxes/energises them
+    # when needed (recorded as relaxation_skipped).
+    if representation:
+        _vca_pre = (None if doped_structure.is_ordered
+                    else structure_to_cif(doped_structure))
+        if not doped_validation.is_valid:
+            # Mirror the default invalid-structure gate: never sweep a base the
+            # pipeline's own validation already flagged.
+            trace.record("S9_representation", "warn", code=ErrorCode.E1001,
+                         message=doped_validation.notes[:200])
+            return _result(
+                cif_string=structure_to_cif(doped_structure),
+                source="generated_doped",
+                notes=f"WARNING: doped-structure validation failed ({doped_validation.notes}). "
+                      f"Returning the structure anyway for inspection - do not treat as final.",
+                normalization_trace=normalization_trace,
+                doped_validation=doped_validation,
+                recognition_result=recognition,
+                is_reliable=False,
+                doping_spec=doping_spec,
+                is_ordered=bool(doped_structure.is_ordered),
+                representation=representation,
+                vca_cif_string=_vca_pre,
+                enumerated_configs=None,
+            )
+        _t_rep = time.perf_counter()
+        _host_el = doping_spec.host_site_species
+        _dopant_el = doping_spec.dopant_species
+        try:
+            from .dopant_pipeline import _formal_charge_map
+            from .representation import sweep_representations
+            outs = sweep_representations(
+                doped_structure, _host_el, _dopant_el, representation,
+                seed=int(seed or 0), k=3,
+                oxi_map=_formal_charge_map(doped_structure, _host_el, _dopant_el),
+            )
+        except Exception as sweep_err:
+            trace.fail("S9_representation", ErrorCode.E912,
+                       f"{type(sweep_err).__name__}: {sweep_err}"[:200],
+                       ms=(time.perf_counter() - _t_rep) * 1000)
+            return _result(
+                cif_string=None,
+                source="failed",
+                notes=(f"representation '{representation}' could not be built: "
+                       f"{type(sweep_err).__name__}: {sweep_err}"),
+                normalization_trace=normalization_trace,
+                doped_validation=doped_validation,
+                recognition_result=recognition,
+                doping_spec=doping_spec,
+            )
+        _cifs = [structure_to_cif(st) for st, _meta in outs]
+        _cfgs = [
+            {"rank": (_meta.get("rank") or i + 1),
+             "score": _meta.get("score"),
+             "ewald_energy": _meta.get("ewald_energy"),
+             "cif_string": _cifs[i]}
+            for i, (_st, _meta) in enumerate(outs)
+        ]
+        trace.record(
+            "S9_representation", "ok",
+            ms=(time.perf_counter() - _t_rep) * 1000,
+            message=(f"representation '{representation}': {len(_cifs)} config(s) "
+                     f"from {len(doped_structure)}-atom doped base"),
+            data={"representation": representation, "n_configs": len(_cifs)},
+        )
+        return _result(
+            cif_string=_cifs[0],
+            source="generated_doped",
+            notes=(f"representation sweep '{representation}': {len(_cifs)} "
+                   f"configuration(s) returned unrelaxed (the flag replaces the "
+                   f"default order→relax flow); base = the doped build "
+                   f"({doped_validation.notes[:80]})"),
+            normalization_trace=normalization_trace,
+            doped_validation=doped_validation,
+            recognition_result=recognition,
+            is_reliable=True,
+            relaxation_skipped=True,
+            relaxation_status="SKIPPED (representation sweep)",
+            doping_spec=doping_spec,
+            is_ordered=bool(outs[0][0].is_ordered),
+            representation=representation,
+            vca_cif_string=_vca_pre,
+            enumerated_configs=_cfgs,
+            validation_report=_validate_final(outs[0][0], doping_spec.host_formula, trace),
+        )
 
     # --- P5: order disordered output BEFORE relaxation when requested ---
     doped_representation = "ordered" if doped_structure.is_ordered else "VCA"

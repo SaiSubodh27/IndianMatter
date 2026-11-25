@@ -65,6 +65,7 @@ class GenerationRequest(BaseModel):
     disable_db_search: bool = Field(False, description="Leave-out mode: skip the external database search AND the result cache, so no database structure can leak into the result (validation Mode B)")
     seed: Optional[int] = Field(None, description="Random seed: seeds Python/NumPy/Torch RNGs for a reproducible run; None = unseeded (legacy behaviour)")
     n_configs: int = Field(0, description="0 = legacy behaviour (one ordered config). K>0 = enumerate up to K ordered configurations ranked by Ewald energy for the doped branch; all K are returned in 'enumerated_configs' (validation Mode C)")
+    representation: Optional[str] = Field(None, description="Validation Mode C2 sweep on a doped input: 'vca' | 'enumeration' | 'sqs' | 'ewald_mc'. Returns up to K=3 configurations in 'enumerated_configs' (best first) instead of the default order→relax flow")
 
 
 class ParseFormulaRequest(BaseModel):
@@ -87,6 +88,7 @@ class DopedCifRequest(BaseModel):
     base_family: Optional[str] = Field(None, description="Force a family, e.g. 'spinel'")
     inversion: Optional[Any] = Field(None, description="Inversion parameter/label for normal-vs-inverse control")
     technique: Optional[str] = Field(None, description="Force a representation technique (vca/ordered/sqs/...)")
+    representation: Optional[str] = Field(None, description="Validation Mode C2 sweep: force the doping_toolkit representation — 'vca' | 'enumeration' | 'sqs' | 'ewald_mc' (Ewald Monte Carlo ordering); overrides 'technique'")
     relax: Optional[bool] = Field(False, description="Relax with the MACE surrogate potential")
     seed: Optional[int] = Field(0, description="Random seed for reproducible placement")
     max_atoms: Optional[int] = Field(560, description="Upper bound on supercell atom count")
@@ -508,6 +510,7 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
             disable_db_search=bool(req.disable_db_search),
             seed=req.seed,
             n_configs=int(req.n_configs or 0),
+            representation=req.representation,
         )
     except Exception as e:
         log.error(f"Pipeline execution error: {e}", exc_info=True)
@@ -916,6 +919,7 @@ def doped_cif_endpoint(req: DopedCifRequest) -> Dict[str, Any]:
             base_family=req.base_family,
             inversion=req.inversion,
             technique=req.technique,
+            representation=req.representation,
             relax=bool(req.relax),
             seed=int(req.seed or 0),
             max_atoms=int(req.max_atoms or 560),

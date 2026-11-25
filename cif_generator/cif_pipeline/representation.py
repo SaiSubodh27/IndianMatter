@@ -302,6 +302,137 @@ def build_ensemble(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Validation Mode C2: one entry point for the four requested representations
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _strip_oxidation(struct: Structure) -> Structure:
+    """Remove any oxidation decoration in place (uniform plain-element output)."""
+    try:
+        struct.remove_oxidation_state_by_element(
+            [el.symbol for el in struct.composition.elements])
+    except Exception:
+        pass
+    return struct
+
+
+def sweep_representations(
+    base: Structure,
+    host: str,
+    dopant: str,
+    mode: str,
+    seed: int = 0,
+    k: int = 3,
+    oxi_map: Optional[Dict[str, int]] = None,
+) -> List[Tuple[Structure, Dict[str, Any]]]:
+    """Re-decorate an already-doped structure into the requested representation.
+
+    `mode` is the validation brief's request vocabulary:
+      vca         -> doping_toolkit.make_vca: a single disordered average
+                     (K not applicable — exactly one entry is returned)
+      enumeration -> build_enumerate: bounded at max_configs; above that it
+                     falls back to SQS seeds and the meta records mode_actual
+      sqs         -> build_sqs: warren-cowley-scored seeds, pure Python
+      ewald_mc    -> doping_toolkit.ewald_monte_carlo: Metropolis on REAL
+                     Ewald energies (needs `oxi_map` — Ewald summation is
+                     charge-based; the formal-charge decoration is applied
+                     for the run and stripped from the returned structures)
+
+    Works on ordered bases (route B's general build) and on fractional/VCA
+    bases (route A's apply_doping output): a fractional base is discretised
+    first with a seeded choice of round(total dopant occupancy) pool sites,
+    because the discrete engines swap whole sites. Any oxidation decoration on
+    the input is stripped so all four modes emit uniform plain-element
+    structures.
+
+    Returns [(structure, meta), ...] with at most k entries (1 for vca).
+    Raises ValueError for an unknown mode, missing element symbols or an
+    unusable pool — callers map that to an honest failed/needs_input result.
+    """
+    import re as _re
+
+    if mode not in ("vca", "enumeration", "sqs", "ewald_mc"):
+        raise ValueError(
+            f"unknown representation '{mode}'; choose from "
+            f"vca, enumeration, sqs, ewald_mc")
+    host = _re.sub(r"[^A-Za-z]", "", str(host or ""))
+    dopant = _re.sub(r"[^A-Za-z]", "", str(dopant or ""))
+    if not host or not dopant:
+        raise ValueError("host and dopant element symbols are required")
+    if host == dopant:
+        raise ValueError(f"host and dopant are the same element ('{host}')")
+
+    work = base.copy()
+    if any(getattr(sp, "oxi_state", None) is not None
+           for site in work for sp in site.species.keys()):
+        _strip_oxidation(work)             # uniform plain-element outputs
+
+    # substitution pool = sites holding host or dopant; fractional sites count
+    # through their occupancy so a VCA base yields the same integer n_dopant
+    # that its average composition implies.
+    pool = [i for i, s in enumerate(work)
+            if any(sp.symbol in (host, dopant) for sp in s.species.elements)]
+    dop_occ = 0.0
+    for i in pool:
+        dop_occ += sum(amt for sp, amt in work[i].species.items()
+                       if sp.symbol == dopant)
+    n_dopant = int(round(dop_occ))
+    if not pool or not (0 < n_dopant < len(pool)):
+        raise ValueError(
+            f"pool of {host}/{dopant} sites is unusable: pool={len(pool)}, "
+            f"n_dopant={n_dopant} (need 0 < n_dopant < pool)")
+    x_sub = dop_occ / len(pool)
+
+    if mode == "vca":
+        from .doping_toolkit import make_vca
+        undone = work.copy()
+        for i in pool:
+            undone.replace(i, host)        # undo any discrete substitution
+        s = make_vca(undone, host, dopant, x_sub)
+        return [(s, {"x_sub": x_sub,
+                     "note": "single disordered average; K not applicable"})]
+
+    if not work.is_ordered:
+        # fractional base for a discrete engine: pick a seeded starting
+        # decoration (the engines replace every pool site anyway; ewald_mc
+        # anneals from wherever it starts).
+        rng = np.random.RandomState(seed)
+        chosen = set(rng.choice(pool, size=n_dopant, replace=False).tolist())
+        for i in pool:
+            work.replace(i, dopant if i in chosen else host)
+
+    if mode == "enumeration":
+        reps = build_enumerate(work, pool, dopant, host, n_dopant)
+        return [(r.structure, {"rank": (r.rank or 0) + 1, "score": r.score,
+                               "mode_actual": r.mode,
+                               "score_metric": r.score_metric,
+                               "notes": r.notes})
+                for r in reps[:k]]
+
+    if mode == "sqs":
+        reps = build_sqs(work, pool, dopant, host, n_dopant, seed=seed)
+        return [(r.structure, {"rank": (r.rank or 0) + 1, "score": r.score,
+                               "mode_actual": r.mode, "seed": r.seed,
+                               "score_metric": r.score_metric,
+                               "notes": r.notes})
+                for r in reps[:k]]
+
+    # ewald_mc
+    from .doping_toolkit import ewald_monte_carlo
+    if not oxi_map:
+        raise ValueError(
+            "ewald_mc needs an oxidation-state map (formal charges) for the "
+            "Ewald summation — caller must pass oxi_map")
+    charged = work.copy()
+    charged.add_oxidation_state_by_element(oxi_map)
+    outs: List[Tuple[Structure, Dict[str, Any]]] = []
+    for j in range(k):
+        s, e = ewald_monte_carlo(charged, host, dopant, n_dopant, seed=seed + j)
+        _strip_oxidation(s)
+        outs.append((s, {"rank": j + 1, "seed": seed + j, "ewald_energy": e}))
+    return outs
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Top-level dispatch
 # ─────────────────────────────────────────────────────────────────────────────
 
