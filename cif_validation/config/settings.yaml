@@ -19,12 +19,25 @@ modes:
   A: { db_search: true,  seeds: [0], cache: [cold, warm] }   # 40 x 2
   B: { db_search: false, seeds: [0, 1, 2] }                  # 40 x 3 = 120 leave-out
   C: { ordered_output: true, k_ordered_configs: 3, routes: [route_generate, route_dopedcif] }
-  C2: { cases: [D03, D06, D12], representations: [vca, enumeration, sqs, ewald_mc], k: 3 }
+  C2: { cases: [D03, D06, D12], representations: [vca, enumeration, sqs, ewald_mc],
+        k: 3, routes: [A, B] }   # both routes attempted; route A sweeps fail on all 3
   D: { db_search: true, polymorph_policy: "ask" }            # never auto-pick
   E: { cases: [U01, U07, U11, U16, U21, U26, U31, U36, D03, D06], repeat: 2 }
   F: { endpoint: parse_formula }                             # R01-R12
   G: { optional: true, endpoint: "POST /api/calculations/predict-properties" }
   H: { optional: true, n_defect_cifs: 20, source: "docs/04_TESTING_AND_VALIDATION.md §4" }
+
+generation_budget:
+  # Measured on this CPU-only machine: 2 samples x 1 iteration = 94 s
+  # (~47 s/sample). The webapp defaults (5 iterations x 25 samples) therefore
+  # cost ~98 min per run, i.e. ~196 h for Mode B's 120 runs. Every mode that can
+  # fall through to generation uses this recorded reduced budget instead; every
+  # request.json stores it, and the report states the reduction.
+  used: { max_iterations: 2, samples_per_iteration: 3 }
+  webapp_default: { max_iterations: 5, samples_per_iteration: 25 }
+  measured_s_per_sample: 47
+  measured_at: "2026-11-25 Li2O, disable_db_search=true, seed=0"
+  direction_of_bias: "a smaller sampling budget can only lower success rates"
 
 seeds: [0, 1, 2]
 

@@ -638,18 +638,22 @@ def c2_rows(comps: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     rows = []
     for cid in ("D03", "D06", "D12"):
         rec = comps.get(cid) or {}
-        for rep, info in (rec.get("modeC2") or {}).items():
+        for key, info in (rec.get("modeC2") or {}).items():
+            rep, _, route_tag = key.partition("/")
             best = info.get("best") or {}
             vca = info.get("vca") or {}
             pcts = lattice_pcts((best.get("vs_cod") or {}))
             vpcts = lattice_pcts((vca.get("vs_cod") or {}))
             rows.append({
                 "case_id": cid, "representation": rep,
+                "route": route_tag.replace("route", "") or info.get("route"),
                 "source": info.get("source"),
+                "status": info.get("status"),
                 "success": info.get("success"),
                 "n_configs": info.get("n_configs"),
                 "relaxation_skipped": info.get("relaxation_skipped"),
                 "wall_s": info.get("wall_s"),
+                "error_code": info.get("error_code"),
                 "is_ordered_best": best.get("is_ordered"),
                 "lattice_err_vs_cod_pct": (mean_abs(pcts) if pcts else None),
                 "drift_worst_pct": (best.get("composition_drift") or {}).get("worst_pct"),
@@ -840,12 +844,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     mape_cod_all = [r["mape_cod"] for r in und_rows if r["mape_cod"] is not None]
     base_gaps = [r["baseline_max_abs_pct"] for r in und_rows
                  if r["baseline_max_abs_pct"] is not None]
-    modeA_cold_db = sum(1 for r in modeA if r.get("tag") == "cold"
-                        and str(r.get("source")).lower() not in
-                        ("generated", "none", "crystallm"))
-    modeA_warm_hits = sum(1 for r in modeA if r.get("tag") == "warm"
-                          and r.get("cache_hit"))
-    modeA_runs = len([r for r in modeA])
+    modeA_cold = [r for r in modeA if r.get("tag") == "cold"]
+    modeA_warm = [r for r in modeA if r.get("tag") == "warm"]
+    modeA_cold_db = sum(1 for r in modeA_cold
+                        if str(r.get("source") or "").startswith("existing_"))
+    modeA_cold_amb = sum(1 for r in modeA_cold
+                         if r.get("source") == "ambiguous_polymorphs")
+    modeA_cold_cif = sum(1 for r in modeA_cold if r.get("cif_returned"))
+    modeA_warm_hits = sum(1 for r in modeA_warm if r.get("cache_hit"))
+    modeA_n = len(modeA_cold)
     doped_drift_ok = sum(1 for d in dr_rows if d["drift_passes_gate"] is True)
     doped_drift_n = sum(1 for d in dr_rows if d["drift_passes_gate"] is not None)
     site_vals = [d["site_correct_fraction"] for d in dr_rows
@@ -900,10 +907,30 @@ def main(argv: Optional[List[str]] = None) -> int:
       "approximation in `reference_polymorphs.json`).")
     A("7. Oxidation states present in some COD CIFs are stripped before any "
       "comparison (StructureMatcher is otherwise asymmetric).")
-    A("8. Mode C route B (`/api/doped-cif`) has no K/n_configs parameter; it "
+    A("8. Mode C route A (`/api/generate`) and Mode C2 run with "
+      "`disable_db_search=true` so the doping/ordering/representation engines "
+      "are exercised instead of returning an existing database entry for the "
+      "same composition (an experimental structure is not a doping result). "
+      "Mode C route B (`/api/doped-cif`) runs with `relax=true` so its lattice "
+      "is comparable with the relaxed route-A output. Both choices are recorded "
+      "in `request.json` for every run.")
+    A("9. Mode C route B (`/api/doped-cif`) has no K/n_configs parameter; it "
       "returns the ordered configs its own engine builds. The brief's K=3 is "
       "therefore only exercised on route A (finding recorded in Sec.8).")
-    A("9. Mode G/H are NOT RUN (see Sec.11).")
+    A("10. Mode G/H are NOT RUN (see Sec.11).")
+    A("11. **Generation budget.** Measured on this CPU-only machine: 2 samples × "
+      "1 iteration = 94 s (~47 s/sample), so the webapp defaults (5 × 25) cost "
+      "≈98 min per run and ≈196 h for Mode B's 120 runs. All modes fall back to "
+      "a recorded budget of **max_iterations=2, samples_per_iteration=3** "
+      "(≈5 min/run). Every `request.json` stores the budget used. A smaller "
+      "budget can only lower success rates, so the reported generation "
+      "outcomes are a lower bound relative to the defaults, not an upper one.")
+    A("12. Mode A and Mode E send `polymorph_policy=lowest_ehull`; with the "
+      "default `ask` policy every multi-polymorph compound returns "
+      "`ambiguous_polymorphs` **before** `cache_put`, so no cached answer could "
+      "ever exist and the retrieval/cache controls would be untestable. "
+      "`ask` (never auto-pick) is kept for Mode D, where ambiguity is the "
+      "measurement.")
     A("")
     A("**NOT RUN list:** Mode G (property hand-off), Mode H (defect-CIF "
       "validation gate), ewald_mc representation beyond D03/D06/D12, and any "
@@ -913,9 +940,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     # 1 executive summary
     A("## 1. Executive summary")
     A("")
-    A(f"- Undoped, DB on (control): **{modeA_cold_db}/{max(1, modeA_runs // 2)}** "
-      f"cold runs returned a database/retrieved structure; **{modeA_warm_hits}** "
-      f"warm runs were cache hits with 0 external calls.")
+    A(f"- Undoped, DB on (control): **{modeA_cold_db}/{modeA_n}** cold runs "
+      f"returned a database structure; **{modeA_cold_amb}/{modeA_n}** surfaced "
+      f"ambiguous polymorph candidates without auto-picking; "
+      f"**{modeA_warm_hits}/{len(modeA_warm)}** warm reruns were cache hits.")
     A(f"- Undoped, DB off (generation): **{all_runs}/120** runs recorded. "
       f"vs MP: EXACT {counts_all.get('EXACT', 0)}, GOOD "
       f"{counts_all.get('GOOD', 0)}, RIGHT-TOPOLOGY-WRONG-LATTICE "
@@ -1007,19 +1035,37 @@ def main(argv: Optional[List[str]] = None) -> int:
     A("## 5. Mode A — retrieval control (tier A)")
     A("")
     sources = Counter(str(r.get("source")) for r in modeA)
-    A(f"Runs recorded: **{len(modeA)}** (40 cases × cold/warm expected).")
+    A(f"Runs recorded: **{len(modeA)}** ({modeA_n} cases × cold/warm expected).")
     A("")
     A("| source | runs |")
     A("|---|---|")
     for src, n in sources.most_common():
         A(f"| {src} | {n} |")
     A("")
-    warm = [r for r in modeA if r.get("tag") == "warm"]
-    A(f"Warm re-requests with a cache hit: **{sum(1 for r in warm if r.get('cache_hit'))}"
-      f"/{len(warm)}**; external-search steps on those warm runs: "
-      f"**0** (cache hit returns before S5).")
+    A(f"- Cold runs that returned a CIF: **{modeA_cold_cif}/{modeA_n}** "
+      f"(database-sourced `existing_*`: **{modeA_cold_db}**; ambiguous "
+      f"`ambiguous_polymorphs`: **{modeA_cold_amb}**).")
+    A(f"- Warm reruns with a cache hit: **{modeA_warm_hits}/{len(modeA_warm)}**. "
+      f"Ambiguous answers are returned before `cache_put`, so those cases cannot "
+      f"be warm-cache hits; the DB search runs again (recorded, not hidden).")
     A("")
-    A("*Source: `06_logs/modeA_summary.json`, `01_pipeline_outputs/modeA_db_on/`.*")
+    amb_rows = []
+    for cid in sorted(comps):
+        a = ((comps[cid].get("modes") or {}).get("A") or {}).get("cold") or {}
+        if a.get("ambiguous"):
+            amb_rows.append((cid, a.get("n_candidates"), a.get("best_outcome"),
+                             a.get("source")))
+    if amb_rows:
+        A("Ambiguous cases — every surfaced candidate evaluated, none "
+          "auto-picked (brief E.2):")
+        A("")
+        A("| case | candidates | best candidate outcome | source |")
+        A("|---|---|---|---|")
+        for cid, n, best, src in amb_rows:
+            A(f"| {cid} | {fmt(n)} | {fmt(best)} | {fmt(src)} |")
+        A("")
+    A("*Source: `06_logs/modeA_summary.json`, `01_pipeline_outputs/modeA_db_on/`, "
+      "`04_comparisons/*.json` (`modes.A`).*")
     A("")
 
     # 6 Mode B
@@ -1102,7 +1148,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     A(f"- Mode B timing (first five runs): mean "
       f"{fmt(modeB_timing.get('mean_first_5_wall_s'), 1)} s, extrapolated total "
       f"{fmt(modeB_timing.get('extrapolated_total_wall_s'), 0)} s for "
-      f"{modeB_timing.get('n_runs_total', '?')} runs.")
+      f"{modeB_timing.get('n_runs_total', '?')} runs at the recorded budget "
+      f"{modeB_timing.get('budget')}. At the webapp default budget "
+      f"{modeB_timing.get('webapp_default_budget')} the analytic extrapolation "
+      f"from the measured 47 s/sample is "
+      f"{fmt(modeB_timing.get('default_budget_extrapolated_total_wall_s'), 0)} s "
+      f"(not run).")
     A("- ΔE (meV/atom) histograms could not be produced: the pipeline response "
       "does not expose a per-structure MACE energy, and the ordered sweep "
       "configs are returned unrelaxed (recorded as not computable, not "
@@ -1163,14 +1214,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     A("")
     A("### 8.2 Representation comparison (Mode C2)")
     A("")
-    A("| case | representation | source | cfgs | ordered | lattice vs COD % | "
-      "drift % | wall s |")
-    A("|---|---|---|---|---|---|---|---|")
+    A("Both API routes were attempted for each representation (route A = "
+      "`/api/generate` + `representation`, route B = `/api/doped-cif` + "
+      "`representation`). Representation output is unrelaxed construction "
+      "(route A sweep returns before relaxation; route B ran with `relax=false`), "
+      "so lattice errors below measure the construction, not MACE relaxation.")
+    A("")
+    A("| case | representation | route | status/source | cfgs | ordered | "
+      "lattice vs COD % | drift % | error | wall s |")
+    A("|---|---|---|---|---|---|---|---|---|---|")
     for r in c2:
-        A(f"| {r['case_id']} | {r['representation']} | {fmt(r['source'])} | "
+        A(f"| {r['case_id']} | {r['representation']} | {fmt(r['route'])} | "
+          f"{fmt(r['status'] or r['source'])} | "
           f"{fmt(r['n_configs'])} | {fmt(r['is_ordered_best'])} | "
           f"{fmt(r['lattice_err_vs_cod_pct'])} | {fmt(r['drift_worst_pct'])} | "
-          f"{fmt(r['wall_s'], 1)} |")
+          f"{fmt(r['error_code'])} | {fmt(r['wall_s'], 1)} |")
     A("")
     A("*Source: `representations.csv`, `01_pipeline_outputs/"
       "modeC2_representations/`.*")

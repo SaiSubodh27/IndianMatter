@@ -33,6 +33,7 @@ import argparse
 import csv
 import json
 import logging
+import re
 import sys
 import traceback
 from datetime import datetime
@@ -116,8 +117,33 @@ def composition_fractions_from_struct(struct) -> Dict[str, float]:
 
 
 def composition_fractions_from_formula(formula: str) -> Dict[str, float]:
+    """Fractions from a formula string; fractional stoichiometry such as
+    LiNi1/3Mn1/3Co1/3O2 (which pymatgen cannot parse) is cleared first."""
+    from fractions import Fraction
+    from math import gcd
+
     from pymatgen.core import Composition
-    amounts = Composition(formula).get_el_amt_dict()
+
+    text = formula
+    if "/" in text:
+        tokens = re.findall(r"([A-Z][a-z]?)(\d+/\d+|\d*\.?\d+)?", text)
+        amounts: Dict[str, Fraction] = {}
+        denoms = []
+        for el, amt in tokens:
+            if not el:
+                continue
+            frac = (Fraction(amt) if amt else Fraction(1)).limit_denominator(12)
+            amounts[el] = amounts.get(el, Fraction(0)) + frac
+            denoms.append(frac.denominator)
+        lcm = 1
+        for d in denoms:
+            lcm = lcm * d // gcd(lcm, d)
+        parts = []
+        for el, a in amounts.items():
+            n = int(round(float(a) * lcm))
+            parts.append(el if n == 1 else f"{el}{n}")
+        text = "".join(parts)
+    amounts = Composition(text).get_el_amt_dict()
     total = sum(amounts.values())
     return {el: amt / total for el, amt in amounts.items()} if total else {}
 
@@ -205,16 +231,27 @@ def safe(fn, label: str) -> Any:
         return {"error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
+def _stringify_keys(obj: Any) -> Any:
+    """JSON-safe copy: compare_lib returns dicts keyed by Element/Species."""
+    if isinstance(obj, dict):
+        return {str(k): _stringify_keys(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_stringify_keys(v) for v in obj]
+    return obj
+
+
 def pair_metrics(gen, ref) -> Dict[str, Any]:
     """compare_lib.compare when compositions agree; documented fallback
     (volume/atom, density, space groups, XRD) when they do not."""
     out = safe(lambda: CL.compare(gen, ref), "compare")
     if isinstance(out, dict) and "error" not in out:
+        out = _stringify_keys(out)
         out["mode"] = "full"
         return out
     fb: Dict[str, Any] = {"mode": "fallback_composition_differs"}
     i, j = gen.composition, ref.composition
-    d = {el: round(100.0 * (i.get_atomic_fraction(el) - j.get_atomic_fraction(el)), 3)
+    d = {el.symbol: round(100.0 * (i.get_atomic_fraction(el)
+                                   - j.get_atomic_fraction(el)), 3)
          for el in set(i.elements) | set(j.elements)}
     fb["atomic_fraction_diff_pct_points"] = d
     fb["vol_per_atom_pct"] = safe(
@@ -316,6 +353,40 @@ def compare_undoped(case: Dict[str, str]) -> Dict[str, Any]:
         if cif:
             entry["outcome_vs_reference_set"] = safe(
                 lambda: outcome_for(parse_cif_text(cif), refs)[0], "outcome")
+        else:
+            # Brief E.1/E.2: an ambiguous answer is NOT auto-picked; every
+            # candidate is evaluated and the case is scored as ambiguous.
+            cands = body.get("candidate_matches") or []
+            if cands or body.get("source") == "ambiguous_polymorphs":
+                entry["ambiguous"] = True
+                entry["asked"] = body.get("source") == "ambiguous_polymorphs"
+                rows = []
+                for c in cands:
+                    text = c.get("cif_string")
+                    st = parse_cif_text(text) if text else None
+                    if st is None:
+                        rows.append({"record_id": c.get("record_id"),
+                                     "parse": "failed"})
+                        continue
+                    row: Dict[str, Any] = {
+                        "record_id": c.get("record_id"),
+                        "source": c.get("source"),
+                        "space_group": c.get("space_group"),
+                        "outcome": safe(lambda: outcome_for(st, refs)[0], "outcome"),
+                    }
+                    if mp_primary is not None:
+                        row["vs_mp"] = lattice_report(st, mp_primary)
+                    if cod_prim is not None:
+                        row["vs_cod"] = lattice_report(st, cod_prim["structure"])
+                    rows.append(row)
+                entry["n_candidates"] = len(rows)
+                entry["candidates"] = rows
+                order = {"EXACT": 0, "GOOD": 1, "RIGHT-TOPOLOGY-WRONG-LATTICE": 2,
+                         "WRONG-POLYMORPH": 3, "LOOSE-ONLY": 4, "FAIL": 5}
+                best = min((r for r in rows if r.get("outcome")),
+                           key=lambda r: order.get(r["outcome"], 9),
+                           default=None)
+                entry["best_outcome"] = (best or {}).get("outcome")
         modeA[tag] = entry
     rec["modes"]["A"] = modeA
 
@@ -684,55 +755,63 @@ def compare_doped(case: Dict[str, str]) -> Dict[str, Any]:
     # ---------------- mode C2 representation table ----------------
     c2: Dict[str, Any] = {}
     for rep in ("vca", "enumeration", "sqs", "ewald_mc"):
-        d = RUNS / "modeC2_representations" / cid / rep
-        out = d / "output.json"
-        if not out.exists():
-            continue
-        reply = read_json(out)
-        body = reply.get("body") or {}
-        entry: Dict[str, Any] = {
-            "source": body.get("source"), "success": body.get("success"),
-            "wall_s": reply.get("wall_s"),
-            "relaxation_skipped": body.get("relaxation_skipped"),
-            "notes": str(body.get("notes"))[:300],
-        }
-        cfgs = body.get("enumerated_configs") or []
-        entry["n_configs"] = len(cfgs)
-        best = None
-        if cfgs:
-            try:
-                best = parse_cif_text(cfgs[0]["cif_string"])
-                entry["best"] = {
-                    "is_ordered": bool(best.is_ordered),
-                    "reduced_formula": best.composition.reduced_formula,
-                    "nsites": len(best),
-                    "vol_per_atom": round(best.volume / len(best), 5),
-                    "composition_drift": composition_drift(
-                        composition_fractions_from_struct(best), target_fracs),
-                }
-                if cod_prim is not None:
-                    entry["best"]["vs_cod"] = {
-                        **pair_metrics(best, cod_prim["structure"]),
-                        **lattice_report(best, cod_prim["structure"])}
-            except Exception as exc:                 # noqa: BLE001
-                entry["best"] = {"error": str(exc)[:200]}
-        vca = body.get("vca_cif_string")
-        if vca:
-            try:
-                vst = parse_cif_text(vca)
-                entry["vca"] = {
-                    "is_ordered": bool(vst.is_ordered),
-                    "vol_per_atom": round(vst.volume / len(vst), 5),
-                    "composition_drift": composition_drift(
-                        composition_fractions_from_struct(vst), target_fracs),
-                }
-                if cod_prim is not None:
-                    entry["vca"]["vs_cod"] = {
-                        **pair_metrics(vst, cod_prim["structure"]),
-                        **lattice_report(vst, cod_prim["structure"])}
-            except Exception as exc:                 # noqa: BLE001
-                entry["vca"] = {"error": str(exc)[:200]}
-        c2[rep] = entry
+        for route in ("A", "B"):
+            d = RUNS / "modeC2_representations" / cid / rep / f"route{route}"
+            out = d / "output.json"
+            if not out.exists():
+                continue
+            reply = read_json(out)
+            body = reply.get("body") or {}
+            entry: Dict[str, Any] = {
+                "route": route,
+                "source": body.get("source"), "status": body.get("status"),
+                "success": body.get("success"),
+                "wall_s": reply.get("wall_s"),
+                "relaxation_skipped": body.get("relaxation_skipped"),
+                "notes": str(body.get("notes"))[:300],
+                "error_code": next((s.get("code") for s in reversed(
+                    body.get("trace") or []) if isinstance(s, dict) and s.get("code")),
+                    None),
+            }
+            texts = [c.get("cif_string") for c in
+                     (body.get("enumerated_configs") or []) if c.get("cif_string")]
+            if not texts:
+                texts = list(body.get("cifs") or [])
+            entry["n_configs"] = len(texts)
+            if texts:
+                try:
+                    best = parse_cif_text(texts[0])
+                    entry["best"] = {
+                        "is_ordered": bool(best.is_ordered),
+                        "reduced_formula": best.composition.reduced_formula,
+                        "nsites": len(best),
+                        "vol_per_atom": round(best.volume / len(best), 5),
+                        "composition_drift": composition_drift(
+                            composition_fractions_from_struct(best), target_fracs),
+                    }
+                    if cod_prim is not None:
+                        entry["best"]["vs_cod"] = {
+                            **pair_metrics(best, cod_prim["structure"]),
+                            **lattice_report(best, cod_prim["structure"])}
+                except Exception as exc:             # noqa: BLE001
+                    entry["best"] = {"error": str(exc)[:200]}
+            vca = body.get("vca_cif_string")
+            if vca:
+                try:
+                    vst = parse_cif_text(vca)
+                    entry["vca"] = {
+                        "is_ordered": bool(vst.is_ordered),
+                        "vol_per_atom": round(vst.volume / len(vst), 5),
+                        "composition_drift": composition_drift(
+                            composition_fractions_from_struct(vst), target_fracs),
+                    }
+                    if cod_prim is not None:
+                        entry["vca"]["vs_cod"] = {
+                            **pair_metrics(vst, cod_prim["structure"]),
+                            **lattice_report(vst, cod_prim["structure"])}
+                except Exception as exc:             # noqa: BLE001
+                    entry["vca"] = {"error": str(exc)[:200]}
+            c2[f"{rep}/route{route}"] = entry
     if c2:
         rec["modeC2"] = c2
     return rec

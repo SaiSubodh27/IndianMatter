@@ -89,6 +89,45 @@ def load_env() -> None:
         os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
+def normalize_mp_formula(formula: str) -> str:
+    """Clear fractional stoichiometries before querying MP.
+
+    MP's summary endpoint rejects e.g. 'LiNi1/3Mn1/3Co1/3O2' with
+    "The server does not support the request". Multiplying all amounts by the
+    least common multiple of the denominators gives the same composition as an
+    integer formula (Li3NiMnCoO6 for that example). pymatgen cannot parse that
+    fractional syntax, so the formula is tokenised here instead.
+    """
+    if "/" not in formula:
+        return formula
+    try:
+        from fractions import Fraction
+        from math import gcd
+
+        tokens = re.findall(r"([A-Z][a-z]?)(\d+/\d+|\d*\.?\d+)?", formula)
+        amounts = {}
+        denoms = []
+        for el, amt in tokens:
+            if not el:
+                continue
+            frac = Fraction(amt) if amt else Fraction(1)
+            frac = frac.limit_denominator(12)
+            amounts[el] = amounts.get(el, Fraction(0)) + frac
+            denoms.append(frac.denominator)
+        if not amounts:
+            return formula
+        lcm = 1
+        for d in denoms:
+            lcm = lcm * d // gcd(lcm, d)
+        parts = []
+        for el, amt in amounts.items():
+            n = int(round(float(amt) * lcm))
+            parts.append(f"{el}{n if n != 1 else ''}")
+        return "".join(parts)
+    except Exception:                                # noqa: BLE001
+        return formula
+
+
 def slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", str(text).strip()) or "x"
 
@@ -201,15 +240,20 @@ class MPFetcher:
             data["from_cache"] = True
             return data
 
+        # The MP summary endpoint rejects fractional formulas such as
+        # 'LiNi1/3Mn1/3Co1/3O2' (MPRestError: server does not support the
+        # request). The same composition is queried with denominators cleared.
+        query_formula = normalize_mp_formula(formula)
         last_err: Optional[Exception] = None
         for attempt in range(3):
             try:
                 docs = self._rester().materials.summary.search(
-                    formula=formula, fields=MP_FIELDS)
+                    formula=query_formula, fields=MP_FIELDS)
                 entries = [self._doc_to_dict(d) for d in docs]
                 data = {
                     "formula_requested": formula,
-                    "query": {"formula": formula, "fields": MP_FIELDS},
+                    "formula_query": query_formula,
+                    "query": {"formula": query_formula, "fields": MP_FIELDS},
                     "fetched_at": datetime.now().isoformat(timespec="seconds"),
                     "n_entries": len(entries),
                     "entries": entries,
@@ -219,11 +263,11 @@ class MPFetcher:
                 return data
             except Exception as exc:                    # noqa: BLE001
                 last_err = exc
-                self.retry_log.add(service="mp", formula=formula,
+                self.retry_log.add(service="mp", formula=query_formula,
                                    attempt=attempt + 1,
                                    error=f"{type(exc).__name__}: {exc}"[:400])
                 time.sleep(2 + 3 * attempt)
-        raise RuntimeError(f"MP query failed for {formula}: {last_err}")
+        raise RuntimeError(f"MP query failed for {query_formula}: {last_err}")
 
 
 def mp_select_primary(entries: List[Dict[str, Any]],

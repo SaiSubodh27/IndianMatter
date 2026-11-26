@@ -41,8 +41,17 @@ RUNS = OUT / "01_pipeline_outputs"
 LOG_DIR = OUT / "06_logs"
 CONFIG = OUT / "config"
 
-MAX_ITERATIONS = 5           # pipeline/webapp defaults; recorded per run
-SAMPLES_PER_ITERATION = 25
+# Generation budget used for every mode that can fall through to generation.
+# The pipeline/webapp defaults (5 iterations x 25 samples) cost ~47 s per
+# sample on this CPU-only machine (measured: 2 samples, 1 iteration = 94 s),
+# i.e. ~98 min for one run and ~196 h for Mode B's 120 runs. A documented,
+# uniform budget is used instead; it is recorded in every request.json and in
+# the report, together with the measured default-cost extrapolation.
+MAX_ITERATIONS = 2
+SAMPLES_PER_ITERATION = 3
+DEFAULT_MAX_ITERATIONS = 5     # pipeline defaults, for the extrapolation only
+DEFAULT_SAMPLES_PER_ITERATION = 25
+MEASURED_S_PER_SAMPLE = 47     # 2026-11-25, Li2O, 2 samples x 1 iteration = 94 s
 
 # Route B parameters derived from brief PART D.2 + the request formula
 # stoichiometry. Fraction = dopant / (dopant + replaced host amount).
@@ -184,6 +193,12 @@ def save_run(run_dir: Path, request: Dict[str, Any],
     cif = (reply.get("body") or {}).get("cif_string")
     if cif:
         (run_dir / "generated.cif").write_text(cif, encoding="utf-8")
+    raw = (reply.get("body") or {}).get("raw_cif_string")
+    if raw:
+        (run_dir / "raw_cif.cif").write_text(raw, encoding="utf-8")
+    vca = (reply.get("body") or {}).get("vca_cif_string")
+    if vca:
+        (run_dir / "vca.cif").write_text(vca, encoding="utf-8")
 
 
 def brief(reply: Dict[str, Any]) -> str:
@@ -220,6 +235,11 @@ def mode_A(api: API, undoped, cases, families, limit, resume, seeds):
             "samples_per_iteration": SAMPLES_PER_ITERATION,
             "disable_db_search": False,
             "seed": 0,
+            # Mode A measures the retrieval path + cache. With the default "ask"
+            # policy every multi-polymorph compound returns ambiguous (and is
+            # never cached), which would make the cache control untestable;
+            # ambiguity itself is measured in Mode D, which keeps "ask".
+            "polymorph_policy": "lowest_ehull",
         }
         for tag in ("cold", "warm"):
             run_dir = RUNS / "modeA_db_on" / fam / cid / tag
@@ -234,14 +254,26 @@ def mode_A(api: API, undoped, cases, families, limit, resume, seeds):
             trace = b.get("trace") or []
             cache_hit = any(
                 isinstance(s, dict) and s.get("step") == "S5_cache"
-                and (s.get("status") == "ok")
-                and str((s.get("data") or {})).lower().find("true") >= 0
+                and s.get("status") == "ok"
+                and (s.get("data") or {}).get("hit") is True
                 for s in trace)
+            cfgs = b.get("candidate_matches") or []
+            if cfgs:
+                cdir = run_dir / "candidates"
+                cdir.mkdir(exist_ok=True)
+                for i, c in enumerate(cfgs):
+                    text = (c or {}).get("cif_string")
+                    if not text and isinstance(c, dict):
+                        st = c.get("structure")
+                        text = st.get("cif") if isinstance(st, dict) else None
+                    if text:
+                        (cdir / f"cand{i}.cif").write_text(text, encoding="utf-8")
             results.append({
                 "case_id": cid, "family": fam, "tag": tag,
                 "source": b.get("source"), "success": b.get("success"),
                 "wall_s": reply.get("wall_s"), "cache_hit": cache_hit,
-                "n_candidates": len(b.get("candidate_matches") or []),
+                "n_candidates": len(cfgs),
+                "cif_returned": bool(b.get("cif_string")),
                 "http_status": reply.get("http_status"),
             })
             log.info("A %s %s: %s", cid, tag, brief(reply))
@@ -300,8 +332,20 @@ def mode_B(api: API, undoped, cases, families, limit, resume, seeds):
                     "extrapolated_total_wall_s": round(per * len(rows) * len(seeds), 1),
                     "extrapolated_remaining_wall_s": round(per * remaining, 1),
                     "n_runs_total": len(rows) * len(seeds),
+                    "budget": {"max_iterations": MAX_ITERATIONS,
+                               "samples_per_iteration": SAMPLES_PER_ITERATION},
+                    "webapp_default_budget": {
+                        "max_iterations": DEFAULT_MAX_ITERATIONS,
+                        "samples_per_iteration": DEFAULT_SAMPLES_PER_ITERATION},
+                    "default_budget_extrapolated_total_wall_s": round(
+                        MEASURED_S_PER_SAMPLE
+                        * DEFAULT_MAX_ITERATIONS
+                        * DEFAULT_SAMPLES_PER_ITERATION * 120, 1),
                     "note": "wall time of the first five Mode B runs only; "
-                            "extrapolation assumes the same mean for the rest",
+                            "extrapolation assumes the same mean for the rest. "
+                            "The default-budget figure is an analytic "
+                            "extrapolation from the measured 47 s/sample, not a "
+                            "measured run.",
                 })
     write_json(LOG_DIR / "modeB_summary.json", {
         "total_wall_s": round(time.perf_counter() - t_start, 1),
@@ -361,7 +405,7 @@ def mode_C(api: API, doped, cases, resume):
             "dopant_fraction": params["dopant_fraction"],
             "host_site_species": params["host_site_species"],
             "co_dopants": params.get("co_dopants", []),
-            "relax": False,
+            "relax": True,
             "seed": 0,
             "max_atoms": 560,
             "technique": "ordered",
@@ -393,45 +437,93 @@ def mode_C(api: API, doped, cases, resume):
 
 
 def mode_C2(api: API, doped, cases, resume, seeds):
-    log.info("=== Mode C2: representation sweep (route A) ===")
+    """Representation sweep, both API routes.
+
+    Route A (`/api/generate` + representation) only reaches the sweep after the
+    doping branch; route B (`/api/doped-cif` + representation) builds the
+    representation directly from the host. Both are attempted so the report can
+    state which route can actually produce the representations for each case.
+    """
+    log.info("=== Mode C2: representation sweep (routes A and B) ===")
     want = cases or set(C2_CASES)
     rows = [r for r in doped if r["case_id"] in want]
     results = []
     for row in rows:
         cid = row["case_id"]
         for rep in C2_REPS:
-            run_dir = RUNS / "modeC2_representations" / cid / rep
+            # --- route A ---
+            run_dir = RUNS / "modeC2_representations" / cid / rep / "routeA"
             if resume and (run_dir / "output.json").exists():
-                log.info("C2 %s %s: skip (resume)", cid, rep)
+                log.info("C2 %s %s routeA: skip (resume)", cid, rep)
+            else:
+                payload = {
+                    "formula": row["request_formula"],
+                    "ordered_output": True,
+                    "representation": rep,
+                    "seed": 0,
+                    "max_iterations": MAX_ITERATIONS,
+                    "samples_per_iteration": SAMPLES_PER_ITERATION,
+                }
+                reply = api.post("/api/generate", payload, timeout=7200)
+                save_run(run_dir, payload, reply)
+                b = reply.get("body") or {}
+                cfgs = b.get("enumerated_configs") or []
+                for i, c in enumerate(cfgs[:3]):
+                    (run_dir / f"cfg{i}.cif").write_text(c["cif_string"],
+                                                         encoding="utf-8")
+                results.append({
+                    "case_id": cid, "representation": rep, "route": "A",
+                    "source": b.get("source"), "success": b.get("success"),
+                    "n_configs": len(cfgs),
+                    "relaxation_skipped": b.get("relaxation_skipped"),
+                    "wall_s": reply.get("wall_s"),
+                    "http_status": reply.get("http_status"),
+                    "notes": str(b.get("notes"))[:300],
+                    "error_code": next((s.get("code") for s in reversed(
+                        b.get("trace") or []) if isinstance(s, dict) and s.get("code")),
+                        None),
+                })
+                log.info("C2 %s %s routeA: %s cfgs=%d", cid, rep, brief(reply),
+                         len(cfgs))
+
+            # --- route B ---
+            run_dir = RUNS / "modeC2_representations" / cid / rep / "routeB"
+            if resume and (run_dir / "output.json").exists():
+                log.info("C2 %s %s routeB: skip (resume)", cid, rep)
                 continue
+            params = ROUTE_B[cid]
             payload = {
-                "formula": row["request_formula"],
-                "ordered_output": True,
+                "host_formula": params["host_formula"],
+                "dopant_element": params["dopant_element"],
+                "dopant_fraction": params["dopant_fraction"],
+                "host_site_species": params["host_site_species"],
+                "co_dopants": params.get("co_dopants", []),
                 "representation": rep,
+                "relax": False,      # construction-only comparison (recorded)
                 "seed": 0,
-                "max_iterations": MAX_ITERATIONS,
-                "samples_per_iteration": SAMPLES_PER_ITERATION,
+                "max_atoms": 560,
             }
-            reply = api.post("/api/generate", payload, timeout=7200)
+            reply = api.post("/api/doped-cif", payload, timeout=7200)
             save_run(run_dir, payload, reply)
             b = reply.get("body") or {}
-            cfgs = b.get("enumerated_configs") or []
-            for i, c in enumerate(cfgs[:3]):
-                (run_dir / f"cfg{i}.cif").write_text(c["cif_string"],
-                                                     encoding="utf-8")
-            vca = b.get("vca_cif_string")
-            if vca:
-                (run_dir / "vca.cif").write_text(vca, encoding="utf-8")
+            cifs = b.get("cifs") or []
+            for i, cif in enumerate(cifs[:3]):
+                (run_dir / f"cfg{i}.cif").write_text(cif, encoding="utf-8")
+            best = b.get("best_cif")
+            if best:
+                (run_dir / "best.cif").write_text(best, encoding="utf-8")
             results.append({
-                "case_id": cid, "representation": rep,
-                "source": b.get("source"), "success": b.get("success"),
-                "n_configs": len(cfgs),
-                "relaxation_skipped": b.get("relaxation_skipped"),
+                "case_id": cid, "representation": rep, "route": "B",
+                "status": b.get("status"),
+                "n_configs": len(cifs),
+                "representation_echo": b.get("representation"),
                 "wall_s": reply.get("wall_s"),
                 "http_status": reply.get("http_status"),
                 "notes": str(b.get("notes"))[:300],
+                "warnings": str(b.get("warnings"))[:300],
             })
-            log.info("C2 %s %s: %s cfgs=%d", cid, rep, brief(reply), len(cfgs))
+            log.info("C2 %s %s routeB: HTTP %s status=%s cfgs=%d", cid, rep,
+                     reply.get("http_status"), b.get("status"), len(cifs))
     write_json(LOG_DIR / "modeC2_summary.json", results)
     return results
 
@@ -468,7 +560,11 @@ def mode_D(api: API, undoped, cases, families, limit, resume):
             "formula": row["formula"],
             "polymorph_policy": "ask",
             "disable_db_search": False,
-            "max_iterations": 0,
+            # bounded fallback: recall is scored on the DB candidate list, so a
+            # case with no DB hit must not trigger a 98-minute default-budget
+            # generation loop
+            "max_iterations": 1,
+            "samples_per_iteration": 2,
             "seed": 0,
         }
         reply = api.post("/api/generate", payload, timeout=1800)
@@ -531,6 +627,10 @@ def mode_E(api: API, undoped, doped, cases, limit, resume):
             "max_iterations": MAX_ITERATIONS,
             "samples_per_iteration": SAMPLES_PER_ITERATION,
             "disable_db_search": False,
+            # a cacheable answer is needed for the rerun to be a hit; "ask"
+            # would return ambiguous (uncached) results for multi-polymorph
+            # compounds and make Mode E measure the wrong thing
+            "polymorph_policy": "lowest_ehull",
             # seed 1 keeps Mode E on its own cache keys: Mode A uses seed 0,
             # so run1 here is a genuinely cold run and run2 the hit.
             "seed": 1,
@@ -555,8 +655,8 @@ def mode_E(api: API, undoped, doped, cases, limit, resume):
         def cache_hit(reply):
             for s in reversed((reply.get("body") or {}).get("trace") or []):
                 if isinstance(s, dict) and s.get("step") == "S5_cache":
-                    return s.get("status") == "ok" and "hit" in str(s.get("data", {})).lower() \
-                        and "true" in str(s.get("data", {})).lower()
+                    return (s.get("status") == "ok"
+                            and (s.get("data") or {}).get("hit") is True)
             return False
 
         def external_calls(reply):
