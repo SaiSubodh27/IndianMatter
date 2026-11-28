@@ -839,7 +839,26 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 3
 
     summary["total_wall_s"] = round(time.perf_counter() - t0, 1)
-    write_json(LOG_DIR / "02_run_summary.json", summary)
+
+    # Keep earlier mode summaries: the brief's rerun order calls this script once
+    # per mode, and a plain overwrite would leave only the last mode in the file.
+    prev_path = LOG_DIR / "02_run_summary.json"
+    try:
+        prev = json.loads(prev_path.read_text(encoding="utf-8"))
+    except Exception:                                # noqa: BLE001
+        prev = None
+    if isinstance(prev, dict) and prev.get("modes"):
+        merged = dict(prev)
+        merged["modes"] = sorted(set(prev.get("modes", [])) | set(modes))
+        for mode in modes:
+            if mode in summary:
+                merged[mode] = summary[mode]
+        merged["total_wall_s"] = round(
+            float(prev.get("total_wall_s") or 0.0) + summary["total_wall_s"], 1)
+        merged["date"] = summary["date"]
+        summary = merged
+
+    write_json(prev_path, summary)
     log.info("done in %.1f s", summary["total_wall_s"])
     return 0
 

@@ -64,8 +64,11 @@ log = logging.getLogger("compare")
 def strip_oxi(struct):
     try:
         s = struct.copy()
-        s.remove_oxidation_state_by_element(
-            [el.symbol for el in s.composition.elements])
+        if hasattr(s, "remove_oxidation_states"):
+            s.remove_oxidation_states()
+        else:                                        # older pymatgen API
+            s.remove_oxidation_state_by_element(
+                [el.symbol for el in s.composition.elements])
         return s
     except Exception:                                # noqa: BLE001
         return struct

@@ -612,8 +612,11 @@ def strip_oxidation(struct):
     which make StructureMatcher comparisons asymmetric)."""
     try:
         plain = struct.copy()
-        plain.remove_oxidation_state_by_element(
-            [el.symbol for el in plain.composition.elements])
+        if hasattr(plain, "remove_oxidation_states"):
+            plain.remove_oxidation_states()
+        else:                                       # older pymatgen API
+            plain.remove_oxidation_state_by_element(
+                [el.symbol for el in plain.composition.elements])
         return plain
     except Exception:                               # noqa: BLE001
         return struct

@@ -23,6 +23,7 @@ import csv
 import json
 import logging
 import statistics
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -59,6 +60,60 @@ def read_json(path: Path, default: Any = None) -> Any:
 def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+
+
+def modea_from_runs() -> List[Dict[str, Any]]:
+    """Rebuild the Mode A summary from saved runs when the summary file has not
+    been written yet (a mode still in progress). Same fields mode_A saves."""
+    root = OUT / "01_pipeline_outputs" / "modeA_db_on"
+    rows: List[Dict[str, Any]] = []
+    if not root.exists():
+        return rows
+    for out in sorted(root.rglob("output.json")):
+        tag = out.parent.name
+        if tag not in ("cold", "warm"):
+            continue
+        cid = out.parent.parent.name
+        fam = out.parent.parent.parent.name
+        d = read_json(out) or {}
+        b = d.get("body") or {}
+        trace = b.get("trace") or []
+        cache_hit = any(
+            isinstance(s, dict) and s.get("step") == "S5_cache"
+            and s.get("status") == "ok"
+            and (s.get("data") or {}).get("hit") is True
+            for s in trace)
+        cfgs = b.get("candidate_matches") or []
+        rows.append({
+            "case_id": cid, "family": fam, "tag": tag,
+            "source": b.get("source"), "success": b.get("success"),
+            "wall_s": d.get("wall_s"), "cache_hit": cache_hit,
+            "n_candidates": len(cfgs),
+            "cif_returned": bool(b.get("cif_string")),
+            "http_status": d.get("http_status"),
+        })
+    return rows
+
+
+def git_now() -> Dict[str, Any]:
+    """Repository state at report time. The env.json snapshot records the
+    freezes earlier; this records what is actually checked out now."""
+    out: Dict[str, Any] = {"sha": "?", "branch": "?", "status": []}
+    try:
+        def run(args: List[str]):
+            return subprocess.run(["git", *args], capture_output=True,
+                                  text=True, cwd=str(ROOT), timeout=30)
+        h, b, s = run(["rev-parse", "HEAD"]), run(["rev-parse", "--abbrev-ref", "HEAD"]), \
+            run(["status", "--porcelain"])
+        if h.returncode == 0:
+            out["sha"] = h.stdout.strip()
+        if b.returncode == 0:
+            out["branch"] = b.stdout.strip()
+        if s.returncode == 0:
+            out["status"] = [ln for ln in s.stdout.splitlines() if ln.strip()]
+    except Exception:                                # noqa: BLE001
+        pass
+    return out
 
 
 def write_csv(path: Path, rows: List[Dict[str, Any]],
@@ -773,7 +828,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     fam_cod = family_table(und_rows, "cod")
     failures = failing_runs(comps)
     lat = latency_table()
-    modeA = read_json(LOG_DIR / "modeA_summary.json") or []
+    modeA = read_json(LOG_DIR / "modeA_summary.json") or modea_from_runs()
     modeB_timing = read_json(LOG_DIR / "modeB_timing.json") or {}
     modeD = read_json(LOG_DIR / "modeD_summary.json") or []
     modeE = read_json(LOG_DIR / "modeE_summary.json") or []
@@ -907,13 +962,14 @@ def main(argv: Optional[List[str]] = None) -> int:
       "approximation in `reference_polymorphs.json`).")
     A("7. Oxidation states present in some COD CIFs are stripped before any "
       "comparison (StructureMatcher is otherwise asymmetric).")
-    A("8. Mode C route A (`/api/generate`) and Mode C2 run with "
-      "`disable_db_search=true` so the doping/ordering/representation engines "
-      "are exercised instead of returning an existing database entry for the "
-      "same composition (an experimental structure is not a doping result). "
-      "Mode C route B (`/api/doped-cif`) runs with `relax=true` so its lattice "
-      "is comparable with the relaxed route-A output. Both choices are recorded "
-      "in `request.json` for every run.")
+    A("8. Mode C route A (`/api/generate`) and Mode C2 route A run with the "
+      "database search **on** (pipeline default): the engines are exercised on "
+      "a real host structure, and a database entry for the same composition is "
+      "never counted as a doping result. Mode C route B (`/api/doped-cif`) runs "
+      "with `relax=true` so its lattice is comparable with the relaxed route-A "
+      "output; Mode C2 route B is construction-only (`relax=false`) because that "
+      "sweep compares representations, not relaxed energies. Both choices are "
+      "recorded in `request.json` for every run.")
     A("9. Mode C route B (`/api/doped-cif`) has no K/n_configs parameter; it "
       "returns the ordered configs its own engine builds. The brief's K=3 is "
       "therefore only exercised on route A (finding recorded in Sec.8).")
@@ -935,6 +991,31 @@ def main(argv: Optional[List[str]] = None) -> int:
     A("**NOT RUN list:** Mode G (property hand-off), Mode H (defect-CIF "
       "validation gate), ewald_mc representation beyond D03/D06/D12, and any "
       "case whose pipeline run returned no CIF (listed per case in Appendix A).")
+    # Snapshot honesty: this file may be generated while the run chain is still
+    # working through the modes. Count what is on disk right now.
+    def _count_mode(subdir: str, pattern: str) -> int:
+        p = OUT / "01_pipeline_outputs" / subdir
+        return len(list(p.rglob(pattern))) if p.exists() else 0
+    targets = [
+        ("A", "modeA_db_on", "output.json", 80),
+        ("B", "modeB_leaveout", "output.json", 120),
+        ("C", "modeC_doped", "output.json", 24),
+        ("C2", "modeC2_representations", "output.json", 48),
+        ("D", "modeD_polymorph", "candidates.json", 14),
+        ("E", "modeE_cache", "run*.json", 20),
+    ]
+    pending = []
+    for label, subdir, pattern, target in targets:
+        n = _count_mode(subdir, pattern)
+        if n == 0:
+            pending.append(f"Mode {label} (no runs saved at report time)")
+        elif n < target:
+            pending.append(f"Mode {label} in progress ({n}/{target} runs saved)")
+    if pending:
+        A("")
+        A("**Snapshot status — not a completed run.** This report was generated "
+          "while the mode chain was still in progress; only the runs saved on "
+          "disk at generation time are included: " + "; ".join(pending) + ".")
     A("")
 
     # 1 executive summary
@@ -1286,7 +1367,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     A("## 12. Per-component coverage")
     A("")
     comp_rows = per_component_table(comps, rec_rows, modeA, modeE, modeD, c2,
-                                    failures)
+                                    failures, modeC=modeC, modeC2=modeC2)
     A("| component | result | evidence |")
     A("|---|---|---|")
     for r in comp_rows:
@@ -1400,7 +1481,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 # per-component table
 # --------------------------------------------------------------------------
 def per_component_table(comps, rec_rows, modeA, modeE, modeD, c2,
-                        failures) -> List[Dict[str, str]]:
+                        failures, modeC=None, modeC2=None) -> List[Dict[str, str]]:
+    """Every status is derived from files that exist; a component with no run
+    is NOT RUN, never PASS by assumption."""
     def counts_outcomes():
         c = Counter()
         for rec in comps.values():
@@ -1414,63 +1497,115 @@ def per_component_table(comps, rec_rows, modeA, modeE, modeD, c2,
     exact = oc.get("EXACT", 0)
     good = oc.get("GOOD", 0)
     fails = oc.get("FAIL", 0) + oc.get("NO-OUTPUT", 0)
+    n_pairs = sum(1 for rec in comps.values()
+                  for e in seed_entries(rec).values()
+                  if (e.get("generated") or {}).get("lattice"))
     rec_pass = sum(1 for r in rec_rows if r["status"] == "PASS")
     cache_ok = sum(1 for r in modeE if r.get("zero_external_calls_on_rerun"))
-    rec5 = sum(1 for r in modeD if r.get("at_5") is True)
+
+    a_rows = modeA or []
+    a_cold = [r for r in a_rows if r.get("tag") == "cold"]
+    a_warm = [r for r in a_rows if r.get("tag") == "warm"]
+    a_db = sum(1 for r in a_cold if r.get("cif_returned") and str(
+        r.get("source") or "").startswith("existing"))
+    a_amb = sum(1 for r in a_cold if r.get("source") == "ambiguous_polymorphs")
+    a_hits = sum(1 for r in a_warm if r.get("cache_hit"))
+    a_status = ("PASS" if a_cold and a_db == len(a_cold)
+                else "PARTIAL" if a_cold else "NOT RUN")
+
+    d_rows = modeC or []
+    ra = [r for r in d_rows if r.get("route") == "route_generate"]
+    rb = [r for r in d_rows if r.get("route") == "route_dopedcif"]
+    ra_ok = sum(1 for r in ra if r.get("source") or r.get("success"))
+    rb_ok = sum(1 for r in rb if r.get("status") == "ok")
+    rb_need = sum(1 for r in rb if r.get("status") == "needs_input")
+    if not (ra or rb):
+        dope_status = "NOT RUN"
+    elif ra and rb and ra_ok == len(ra) and rb_ok == len(rb):
+        dope_status = "PASS"
+    else:
+        dope_status = "PARTIAL"
+
+    c2_all = c2 or []
+    c2_ok = sum(1 for r in c2_all if r.get("status") == "ok")
+    c2_err = sum(1 for r in c2_all if r.get("error_code"))
+    ewald_rows = [r for r in c2_all if r.get("representation") == "ewald_mc"]
+    reg_cids = sorted({r.get("case_id") for r in d_rows} & {"D07", "D08", "D09"})
+
     rows = [
         ("webapp.py endpoints (parse-formula, generate, doped-cif, "
          "resolve-disambiguation, health)",
-         "PASS" if n_runs else "NOT RUN",
-         f"{n_runs} generation runs + {len(rec_rows)} recognition calls; "
+         "PASS" if (n_pairs or a_rows or modeE or rec_rows) else "NOT RUN",
+         f"{n_pairs} structure pairs, {len(a_rows)} retrieval runs, "
+         f"{len(d_rows)} doped runs, {len(rec_rows)} recognition calls; "
          f"health 200 (`06_logs/02_run_summary.json`)"),
-        ("recognition.py (Stage 0)", "PARTIAL",
+        ("recognition.py (Stage 0)",
+         ("PASS" if rec_pass == len(rec_rows) else "PARTIAL")
+         if rec_rows else "NOT RUN",
          f"{rec_pass}/{len(rec_rows)} expected; failures include case "
          f"normalisation and common-name guessing (`recognition.csv`)"),
-        ("classify.py (Stage 1)", "PARTIAL",
+        ("classify.py (Stage 1)",
+         "PARTIAL" if rec_rows else "NOT RUN",
          "R10/R11 not doped as expected; R05/R09 silently resolved; "
-         "`recognition.csv`"),
-        ("matching.py normalisation", "PARTIAL",
+         "`recognition.csv`" if rec_rows else "no recognition runs"),
+        ("matching.py normalisation",
+         "PARTIAL" if (rec_rows or d_rows) else "NOT RUN",
          "R04 extracted only 'PO4'; doped formulas resolved by S4; "
          "`recognition.csv`, `04_comparisons/D*.json`"),
-        ("search_internal.py cache", "PASS" if cache_ok else "PARTIAL",
+        ("search_internal.py cache",
+         ("PASS" if modeE and cache_ok == len(modeE)
+          else "PARTIAL" if modeE else "NOT RUN"),
          f"{cache_ok}/{len(modeE)} reruns with 0 external calls "
          f"(`06_logs/modeE_summary.json`)"),
-        ("search_external.py (MP/OQMD/JARVIS/COD)", "PASS",
-         "Mode A retrieval recorded; reference availability in Sec.3"),
-        ("polymorph decision", "PARTIAL",
-         f"recall@5 {rec5}/{len(modeD)}; candidate lists in "
+        ("search_external.py (MP/OQMD/JARVIS/COD)", a_status,
+         f"{len(a_cold)} cold retrieval runs: {a_db} database-sourced, "
+         f"{a_amb} ambiguous; {a_hits}/{len(a_warm)} warm cache hits "
+         f"(`06_logs/modeA_summary.json`)"),
+        ("polymorph decision",
+         ("PASS" if modeD and all(r.get("at_5") is True for r in modeD)
+          else "PARTIAL" if modeD else "NOT RUN"),
+         f"recall@5 {sum(1 for r in modeD if r.get('at_5') is True)}"
+         f"/{len(modeD)}; candidate lists in "
          f"`06_logs/modeD_summary.json`"),
         ("generate.py (prompt, Z, SG, CrystaLLM sampling)",
-         "PASS" if n_runs else "NOT RUN",
+         "PARTIAL" if n_runs else "NOT RUN",
          f"{n_runs} generated runs, {exact} EXACT, {good} GOOD, "
          f"{fails} FAIL+NO-OUTPUT (`summary.csv`)"),
-        ("relax.py (MACE-MP-0)", "PARTIAL",
-         "lattice errors reported per family in Sec.6; CPU-only MACE medium"),
-        ("space-group recompute / sweep", "PASS",
-         "SG sweep 0.001–0.1 recorded per pair; `summary.csv` SG match column"),
+        ("relax.py (MACE-MP-0)", "PARTIAL" if n_pairs else "NOT RUN",
+         f"{n_pairs} generated cells have lattice metrics; CPU-only MACE medium"),
+        ("space-group recompute / sweep", "PASS" if n_pairs else "NOT RUN",
+         (f"SG sweep 0.001-0.1 recorded for {n_pairs} generated reference pairs; "
+          "`summary.csv` SG match column") if n_pairs
+         else "no generated structure has been compared yet"),
         ("filter_rules.py / validation gate", "NOT RUN",
          "Mode H could not be built (no defect-CIF source list)"),
-        ("doping.py (path A) and dopant_pipeline.py (path B)",
-         "PARTIAL" if any((r.get("routeB_status") not in (None, "ok"))
-                          for r in (comps.get(k, {}).get("routes") or {}
-                                    for k in comps)) else "PASS",
-         "both routes exercised; differences and `needs_input` answers in Sec.8"),
-        ("family.py", "PARTIAL",
+        ("doping.py (path A) and dopant_pipeline.py (path B)", dope_status,
+         f"route A {ra_ok}/{len(ra)} with output, route B {rb_ok}/{len(rb)} "
+         f"ok ({rb_need} needs_input); pending routes: "
+         f"{sum(1 for r in d_rows if not r.get('route'))}; Sec.8"),
+        ("family.py", "PARTIAL" if (rec_rows or d_rows) else "NOT RUN",
          "spinel/layered confusion visible in R10; doped family routing in Sec.8"),
-        ("regime.py (inversion λ, Jahn–Teller)", "PARTIAL",
-         "D07/D08/D09 outputs saved; no explicit λ field in the response"),
-        ("fractions.py (x → supercell)", "PARTIAL",
+        ("regime.py (inversion λ, Jahn–Teller)",
+         "PARTIAL" if reg_cids else "NOT RUN",
+         f"cases with doped runs: {', '.join(reg_cids) or 'none'}; no explicit "
+         f"λ field in the response"),
+        ("fractions.py (x → supercell)", "PARTIAL" if d_rows else "NOT RUN",
          "D02/D05/D12 x_real and drift in Sec.8; E914 occurrences in "
          "`failures.csv`"),
         ("representation.py (VCA / ordered / SQS / enumeration)",
-         "PASS" if c2 else "NOT RUN",
-         f"{len(c2)} representation runs across D03/D06/D12"),
-        ("ordering.py, mlip.py (Ewald MC, MACE re-rank)", "PARTIAL",
-         "ewald_mc ran for the three C2 cases; costs in Sec.8.2"),
-        ("spinel_build.py, spinel_cif.py, general_doping.py", "PARTIAL",
+         ("PASS" if c2_all and c2_ok == len(c2_all)
+          else "PARTIAL" if c2_all else "NOT RUN"),
+         f"{len(c2_all)} representation runs across D03/D06/D12: {c2_ok} ok, "
+         f"{c2_err} with an error code"),
+        ("ordering.py, mlip.py (Ewald MC, MACE re-rank)",
+         "PARTIAL" if ewald_rows else "NOT RUN",
+         f"ewald_mc rows: {len(ewald_rows)}; costs in Sec.8.2"),
+        ("spinel_build.py, spinel_cif.py, general_doping.py",
+         "PARTIAL" if rb else "NOT RUN",
          "route B spinel support and general-doping `needs_input` in Sec.8"),
-        ("export.py (symprec, CIF write/re-read)", "PASS" if n_runs else "NOT RUN",
-         f"every generated CIF re-parsed by 03_compare; parse failures in "
+        ("export.py (symprec, CIF write/re-read)",
+         "PASS" if n_pairs else "NOT RUN",
+         f"{n_pairs} generated CIFs re-parsed by 03_compare; parse failures in "
          f"`failures.csv`"),
         ("hand-off to predict-properties", "NOT RUN",
          "Mode G endpoint not exposed by this server"),
