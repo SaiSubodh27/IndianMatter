@@ -828,7 +828,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     fam_cod = family_table(und_rows, "cod")
     failures = failing_runs(comps)
     lat = latency_table()
-    modeA = read_json(LOG_DIR / "modeA_summary.json") or modea_from_runs()
+    # Saved runs are the source of truth; the summary file may only cover the
+    # last resumed segment (an earlier resume overwrote it once).
+    _a_runs = modea_from_runs()
+    _a_sum = read_json(LOG_DIR / "modeA_summary.json") or []
+    _seen = {(r.get("case_id"), r.get("tag")) for r in _a_runs}
+    modeA = _a_runs + [r for r in _a_sum
+                       if (r.get("case_id"), r.get("tag")) not in _seen]
     modeB_timing = read_json(LOG_DIR / "modeB_timing.json") or {}
     modeD = read_json(LOG_DIR / "modeD_summary.json") or []
     modeE = read_json(LOG_DIR / "modeE_summary.json") or []
@@ -973,7 +979,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     A("9. Mode C route B (`/api/doped-cif`) has no K/n_configs parameter; it "
       "returns the ordered configs its own engine builds. The brief's K=3 is "
       "therefore only exercised on route A (finding recorded in Sec.8).")
-    A("10. Mode G/H are NOT RUN (see Sec.11).")
+    A("10. Mode G is NOT RUN; Mode H was run on seeded defects (see Sec.11 "
+      "for its measured false-accept/false-reject rates).")
     A("11. **Generation budget.** Measured on this CPU-only machine: 2 samples × "
       "1 iteration = 94 s (~47 s/sample), so the webapp defaults (5 × 25) cost "
       "≈98 min per run and ≈196 h for Mode B's 120 runs. All modes fall back to "
@@ -988,8 +995,8 @@ def main(argv: Optional[List[str]] = None) -> int:
       "`ask` (never auto-pick) is kept for Mode D, where ambiguity is the "
       "measurement.")
     A("")
-    A("**NOT RUN list:** Mode G (property hand-off), Mode H (defect-CIF "
-      "validation gate), ewald_mc representation beyond D03/D06/D12, and any "
+    A("**NOT RUN list:** Mode G (property hand-off), ewald_mc representation "
+      "beyond D03/D06/D12, and any "
       "case whose pipeline run returned no CIF (listed per case in Appendix A).")
     # Snapshot honesty: this file may be generated while the run chain is still
     # working through the modes. Count what is on disk right now.
@@ -1061,7 +1068,7 @@ def main(argv: Optional[List[str]] = None) -> int:
       "/api/doped-cif`, `/api/resolve-disambiguation`; docs at `/docs`).")
     A("- `compare_lib.py` is the brief-supplied library, used verbatim; its "
       "synthetic tests pass (12/12).")
-    A("- NOT RUN: Mode G, Mode H, and any mode whose input data was not "
+    A("- NOT RUN: Mode G, and any mode whose input data was not "
       "available (reasons below).")
     A("")
 
@@ -1359,8 +1366,34 @@ def main(argv: Optional[List[str]] = None) -> int:
     h = read_json(RUNS / "modeH_validation_gate" / "status.json") or {}
     A(f"- **Mode G**: {g.get('status', 'NOT RUN')} — "
       f"{g.get('reason', 'no status file')}")
-    A(f"- **Mode H**: {h.get('status', 'NOT RUN')} — "
-      f"{h.get('reason', 'no status file')}")
+    if h.get("status") == "RUN":
+        A(f"- **Mode H**: RUN — {h['n_corrupted_total']} corrupted CIFs built "
+          f"from {h['n_good_cifs']} good reference structures (8 defect "
+          f"classes). Detected on the intended check: "
+          f"{h['detected_on_expected_check']}/{h['n_corrupted_testable']} "
+          f"({h['defect_detection_rate']:.1%}); false-accept "
+          f"{h['false_accept_rate']:.1%}; clean-CIF false-reject "
+          f"{h['false_reject_rate']:.1%} ({h['good_cifs_rejected']}/"
+          f"{h['n_good_cifs']}).")
+        A("")
+        A("  | defect | n | detected | not detected | rejected at parse |")
+        A("  |---|---|---|---|---|")
+        for d, v in h["per_defect"].items():
+            A(f"  | {d} | {v['n']} | {v['detected']} | {v['not_detected']} | "
+              f"{v['parse_rejected']} |")
+        A("")
+        A(f"  Clean-baseline failures: `{h.get('baseline_fail_counts')}`. "
+          "The `cif_roundtrip` check compares a conventional cell against its "
+          "primitive round-trip and therefore fails legitimate reference CIFs; "
+          "the `occupancy_sum` check raises `'float' object is not iterable` "
+          "on every structure instead of passing or failing. Both are recorded "
+          "as gate findings; the pipeline code stayed frozen. Cell-volume "
+          "defects only warn (warnings do not block export) and a wrong SG "
+          "header leaves the parsed structure unchanged, so those three "
+          "classes are false accepts under the gate's own semantics.")
+    else:
+        A(f"- **Mode H**: {h.get('status', 'NOT RUN')} — "
+          f"{h.get('reason', 'no status file')}")
     A("")
 
     # 12 per-component coverage
@@ -1503,6 +1536,21 @@ def per_component_table(comps, rec_rows, modeA, modeE, modeD, c2,
     rec_pass = sum(1 for r in rec_rows if r["status"] == "PASS")
     cache_ok = sum(1 for r in modeE if r.get("zero_external_calls_on_rerun"))
 
+    mh = read_json(RUNS / "modeH_validation_gate" / "status.json") or {}
+    if mh.get("status") == "RUN":
+        fa = mh.get("false_accept_rate") or 0.0
+        fr = mh.get("false_reject_rate") or 0.0
+        h_status = "PASS" if fa == 0.0 and fr == 0.0 else "FAIL"
+        h_evidence = (
+            f"{mh['n_corrupted_total']} corrupted CIFs from {mh['n_good_cifs']} "
+            f"good refs: {mh['detected_on_expected_check']}/"
+            f"{mh['n_corrupted_testable']} detected "
+            f"({mh['defect_detection_rate']:.0%}); false-accept {fa:.0%}; "
+            f"clean-CIF false-reject {fr:.0%} (`modeH_summary.json`)")
+    else:
+        h_status = "NOT RUN"
+        h_evidence = "no Mode H status file"
+
     a_rows = modeA or []
     a_cold = [r for r in a_rows if r.get("tag") == "cold"]
     a_warm = [r for r in a_rows if r.get("tag") == "warm"]
@@ -1577,8 +1625,7 @@ def per_component_table(comps, rec_rows, modeA, modeE, modeD, c2,
          (f"SG sweep 0.001-0.1 recorded for {n_pairs} generated reference pairs; "
           "`summary.csv` SG match column") if n_pairs
          else "no generated structure has been compared yet"),
-        ("filter_rules.py / validation gate", "NOT RUN",
-         "Mode H could not be built (no defect-CIF source list)"),
+        ("filter_rules.py / validation gate", h_status, h_evidence),
         ("doping.py (path A) and dopant_pipeline.py (path B)", dope_status,
          f"route A {ra_ok}/{len(ra)} with output, route B {rb_ok}/{len(rb)} "
          f"ok ({rb_need} needs_input); pending routes: "

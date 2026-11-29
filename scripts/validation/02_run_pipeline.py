@@ -277,7 +277,17 @@ def mode_A(api: API, undoped, cases, families, limit, resume, seeds):
                 "http_status": reply.get("http_status"),
             })
             log.info("A %s %s: %s", cid, tag, brief(reply))
-    write_json(LOG_DIR / "modeA_summary.json", results)
+    prev_path = LOG_DIR / "modeA_summary.json"
+    merged = list(results)
+    if prev_path.exists():
+        try:
+            prev = json.loads(prev_path.read_text(encoding="utf-8")) or []
+            seen = {(r.get("case_id"), r.get("tag")) for r in results}
+            merged = [r for r in prev
+                      if (r.get("case_id"), r.get("tag")) not in seen] + results
+        except Exception:                              # noqa: BLE001
+            pass
+    write_json(prev_path, merged)
     return results
 
 
