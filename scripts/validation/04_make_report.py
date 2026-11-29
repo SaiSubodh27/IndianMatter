@@ -929,6 +929,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     A(f"- **Run id**: {RUN_ID}")
     A(f"- **Date**: {datetime.now():%Y-%m-%d %H:%M} (local)")
     A(f"- **Git SHA**: `{g.get('sha', '?')}` (branch `{g.get('branch', '?')}`)")
+    _gn = git_now()
+    _dirty = len(_gn.get("status") or [])
+    A(f"- **Repo at report time**: `{_gn.get('sha', '?')}` "
+      f"({_dirty} uncommitted path(s))")
     A(f"- **Pipeline version**: {env.get('pipeline_version', 'not exposed by the API')}")
     A(f"- **CrystaLLM checkpoint**: `{pe.get('crystallm_checkpoint', '?')}` "
       f"({pe.get('crystallm_ckpt_bytes', '?')} bytes)")

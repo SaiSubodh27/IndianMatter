@@ -577,7 +577,19 @@ def mode_D(api: API, undoped, cases, families, limit, resume):
             "samples_per_iteration": 2,
             "seed": 0,
         }
-        reply = api.post("/api/generate", payload, timeout=1800)
+        try:
+            reply = api.post("/api/generate", payload, timeout=(10, 900))
+        except Exception as exc:                   # noqa: BLE001
+            log.warning("D %s: API call failed: %s", cid, exc)
+            write_json(out, {
+                "case_id": cid, "formula": row["formula"], "error": str(exc)[:500],
+                "note": "API call did not return within the bounded client "
+                        "timeout; scored as no candidates, not as a negative "
+                        "result about polymorph recall",
+            })
+            results.append({"case_id": cid, "target_sg": target,
+                            "n_candidates": 0, "error": str(exc)[:200]})
+            continue
         b = reply.get("body") or {}
         cands = b.get("candidate_matches") or []
         ranked = []
