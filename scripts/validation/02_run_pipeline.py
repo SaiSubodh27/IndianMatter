@@ -29,6 +29,7 @@ import csv
 import json
 import logging
 import os
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -176,6 +177,35 @@ class API:
                 if attempt == 0:
                     continue
         raise RuntimeError(f"API call {path} failed: {last_err}")
+
+
+def bounded_post(api: "API", path: str, payload: Dict[str, Any],
+                 timeout_s: int) -> Dict[str, Any]:
+    """POST in a killable child process.
+
+    `requests`' own timeout did not fire on the 2026-11-29 U11 clarification
+    request (the socket stayed open for 12 h), so the child is killed at a hard
+    wall-clock deadline. Returns the same shape as API.post, or {"error": ...}.
+    """
+    helper = ROOT / "scripts" / "validation" / "_http_post_once.py"
+    cmd = [sys.executable, str(helper), api.base_url, path,
+           json.dumps(payload), str(timeout_s)]
+    meta = {"path": path, "attempt": 1, "timeout_s": timeout_s}
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True,
+                           encoding="utf-8", timeout=timeout_s + 30)
+    except subprocess.TimeoutExpired:
+        return {**meta, "error": f"hard client timeout after {timeout_s}s"}
+    if p.returncode != 0:
+        err = (p.stderr or p.stdout or "child exited non-zero").strip()
+        return {**meta, "error": err[-400:]}
+    try:
+        res = json.loads(p.stdout.strip().splitlines()[-1])
+    except Exception:                              # noqa: BLE001
+        return {**meta, "error": f"unparsable child output: {p.stdout[:300]}"}
+    res.setdefault("wall_s", None)
+    res.update(meta)
+    return res
 
 
 def save_run(run_dir: Path, request: Dict[str, Any],
@@ -383,7 +413,7 @@ def mode_C(api: API, doped, cases, resume):
                 "max_iterations": MAX_ITERATIONS,
                 "samples_per_iteration": SAMPLES_PER_ITERATION,
             }
-            reply = api.post("/api/generate", payload, timeout=3600)
+            reply = bounded_post(api, "/api/generate", payload, 1500)
             save_run(run_dir, payload, reply)
             b = reply.get("body") or {}
             cfgs = b.get("enumerated_configs") or []
@@ -420,7 +450,7 @@ def mode_C(api: API, doped, cases, resume):
             "max_atoms": 560,
             "technique": "ordered",
         }
-        reply = api.post("/api/doped-cif", payload, timeout=1800)
+        reply = bounded_post(api, "/api/doped-cif", payload, 1500)
         save_run(run_dir, payload, reply)
         b = reply.get("body") or {}
         cifs = b.get("cifs") or []
@@ -474,7 +504,7 @@ def mode_C2(api: API, doped, cases, resume, seeds):
                     "max_iterations": MAX_ITERATIONS,
                     "samples_per_iteration": SAMPLES_PER_ITERATION,
                 }
-                reply = api.post("/api/generate", payload, timeout=7200)
+                reply = bounded_post(api, "/api/generate", payload, 1500)
                 save_run(run_dir, payload, reply)
                 b = reply.get("body") or {}
                 cfgs = b.get("enumerated_configs") or []
@@ -513,7 +543,7 @@ def mode_C2(api: API, doped, cases, resume, seeds):
                 "seed": 0,
                 "max_atoms": 560,
             }
-            reply = api.post("/api/doped-cif", payload, timeout=7200)
+            reply = bounded_post(api, "/api/doped-cif", payload, 1500)
             save_run(run_dir, payload, reply)
             b = reply.get("body") or {}
             cifs = b.get("cifs") or []
@@ -577,18 +607,18 @@ def mode_D(api: API, undoped, cases, families, limit, resume):
             "samples_per_iteration": 2,
             "seed": 0,
         }
-        try:
-            reply = api.post("/api/generate", payload, timeout=(10, 900))
-        except Exception as exc:                   # noqa: BLE001
-            log.warning("D %s: API call failed: %s", cid, exc)
+        reply = bounded_post(api, "/api/generate", payload, 900)
+        if reply.get("error"):
+            log.warning("D %s: API call failed: %s", cid, reply["error"])
             write_json(out, {
-                "case_id": cid, "formula": row["formula"], "error": str(exc)[:500],
-                "note": "API call did not return within the bounded client "
+                "case_id": cid, "formula": row["formula"],
+                "error": str(reply["error"])[:500],
+                "note": "API call did not return within the hard client "
                         "timeout; scored as no candidates, not as a negative "
                         "result about polymorph recall",
             })
             results.append({"case_id": cid, "target_sg": target,
-                            "n_candidates": 0, "error": str(exc)[:200]})
+                            "n_candidates": 0, "error": str(reply["error"])[:200]})
             continue
         b = reply.get("body") or {}
         cands = b.get("candidate_matches") or []
