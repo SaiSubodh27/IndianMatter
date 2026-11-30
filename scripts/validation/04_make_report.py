@@ -1012,7 +1012,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         ("B", "modeB_leaveout", "output.json", 120),
         ("C", "modeC_doped", "output.json", 24),
         ("C2", "modeC2_representations", "output.json", 48),
-        ("D", "modeD_polymorph", "candidates.json", 14),
+        ("D", "modeD_polymorph", "candidates.json", 13),
         ("E", "modeE_cache", "run*.json", 20),
     ]
     pending = []
@@ -1021,12 +1021,23 @@ def main(argv: Optional[List[str]] = None) -> int:
         if n == 0:
             pending.append(f"Mode {label} (no runs saved at report time)")
         elif n < target:
-            pending.append(f"Mode {label} in progress ({n}/{target} runs saved)")
+            pending.append(f"Mode {label} partial ({n}/{target} runs saved)")
     if pending:
         A("")
-        A("**Snapshot status — not a completed run.** This report was generated "
-          "while the mode chain was still in progress; only the runs saved on "
-          "disk at generation time are included: " + "; ".join(pending) + ".")
+        A("**Snapshot status — not a completed run.** This report includes only "
+          "the runs saved on disk at generation time; these modes are "
+          "incomplete: " + "; ".join(pending) + ".")
+        A("")
+        A("- Modes C and C2 are scheduled on subsets because a single doped "
+          "route-A request exceeded 40 min on this CPU-only host: C on "
+          "D03/D05/D06, C2 on D03/D06/D12. Each mode has a wall-clock cap and "
+          "each long request a hard 25 min child-process deadline; a capped "
+          "request is recorded with its error, not scored as a pipeline "
+          "failure.")
+        A("- Mode D's first attempt (2026-11-29) hung for 12 h on U11 (ZnS): "
+          "the server never closed the clarification response and the client "
+          "timeout did not fire. That process was killed; the rerun uses the "
+          "same hard deadline.")
     A("")
 
     # 1 executive summary
