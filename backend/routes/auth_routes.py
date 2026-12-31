@@ -21,7 +21,7 @@ from auth import (
     create_access_token,
     ACCESS_TOKEN_EXPIRE_MINUTES,
 )
-from db_models import UserCreate, UserLogin, GoogleLogin, Token, VerifyOTPRequest, ResendOTPRequest
+from db_models import UserCreate, UserLogin, GoogleLogin, Token, LoginOTPResponse, VerifyOTPRequest, ResendOTPRequest
 from database import users_collection
 from email_service import send_otp_email
 
@@ -69,7 +69,7 @@ def _user_public_dict(user: dict) -> dict:
     }
 
 
-@router.post("/register", response_model=Token)
+@router.post("/register", response_model=LoginOTPResponse)
 def register(payload: UserCreate):
     if users_collection is None:
         raise HTTPException(status_code=503, detail="Account database unavailable.")
@@ -109,20 +109,19 @@ def register(payload: UserCreate):
         "prediction_history": [],
     }
     result = users_collection.insert_one(user_doc)
-    user_doc["_id"] = result.inserted_id
 
     email_sent = send_otp_email(to_email=email, otp_code=otp, user_name=payload.name)
+    if not email_sent:
+        users_collection.delete_one({"_id": result.inserted_id})
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to deliver verification email. Please check SMTP configuration and try again.",
+        )
 
-    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = create_access_token(
-        data={"sub": email}, expires_delta=access_token_expires
-    )
-
-    return Token(
-        access_token=access_token,
-        token_type="bearer",
-        user=_user_public_dict(user_doc),
-        otp_sent=email_sent,
+    return LoginOTPResponse(
+        status="otp_sent",
+        message=f"A 6-digit verification code has been sent to {email}.",
+        email=email,
     )
 
 
@@ -246,6 +245,26 @@ def login(payload: UserLogin):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password.",
+        )
+
+    if not user.get("email_verified", False):
+        otp = f"{secrets.randbelow(900000) + 100000}"
+        otp_hash = hashlib.sha256(otp.encode("utf-8")).hexdigest()
+        otp_expiry = datetime.utcnow() + timedelta(minutes=10)
+        users_collection.update_one(
+            {"_id": user["_id"]},
+            {"$set": {"otp_hash": otp_hash, "otp_expiry": otp_expiry, "otp_attempts": 0}},
+        )
+        email_sent = send_otp_email(to_email=email, otp_code=otp, user_name=user.get("name"))
+        if not email_sent:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Unable to deliver verification email. Please check SMTP configuration and try again.",
+            )
+        return LoginOTPResponse(
+            status="otp_sent",
+            message=f"Please verify your email. A 6-digit code was sent to {email}.",
+            email=email,
         )
 
     now = datetime.utcnow()

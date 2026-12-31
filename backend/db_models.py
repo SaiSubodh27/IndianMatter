@@ -64,6 +64,12 @@ class Token(BaseModel):
     otp_sent: Optional[bool] = None
 
 
+class LoginOTPResponse(BaseModel):
+    status: str
+    message: str
+    email: str
+
+
 class VerifyOTPRequest(BaseModel):
     email: EmailStr
     otp: str

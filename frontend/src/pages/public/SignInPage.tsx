@@ -24,6 +24,10 @@ export default function SignInPage() {
   const [errorMsg, setErrorMsg] = useState("");
 
   const [registering, setRegistering] = useState(false);
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [infoMsg, setInfoMsg] = useState("");
   const [providers, setProviders] = useState({ google: false, github: false });
   useEffect(() => {
     const controller = new AbortController();
@@ -70,6 +74,7 @@ export default function SignInPage() {
     event.preventDefault();
     setLoading(true);
     setErrorMsg("");
+    setInfoMsg("");
     try {
       const action = registering ? "register" : "login";
       const response = await fetch(API_BASE_URL + "/api/auth/" + action, {
@@ -78,12 +83,67 @@ export default function SignInPage() {
         body: JSON.stringify({ email: email.trim(), password }),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.access_token) {
+      if (!response.ok) {
         throw new Error(typeof data?.detail === "string" ? data.detail : "Could not authenticate. Check your email and password.");
+      }
+      if (data?.status === "otp_sent") {
+        setOtpEmail(data.email || email.trim());
+        setOtpCode("");
+        setOtpStep(true);
+        setInfoMsg(data.message || "A 6-digit verification code has been sent to your email.");
+        return;
+      }
+      if (!data?.access_token) {
+        throw new Error("Could not authenticate. Check your email and password.");
       }
       await signIn(data.access_token, rememberMe);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : "Could not reach the sign-in service.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setLoading(true);
+    setErrorMsg("");
+    setInfoMsg("");
+    try {
+      const response = await fetch(API_BASE_URL + "/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: otpEmail.trim(), otp: otpCode.trim() }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.access_token) {
+        throw new Error(typeof data?.detail === "string" ? data.detail : "Invalid verification code.");
+      }
+      await signIn(data.access_token, rememberMe);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : "Could not verify code.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setLoading(true);
+    setErrorMsg("");
+    setInfoMsg("");
+    try {
+      const response = await fetch(API_BASE_URL + "/api/auth/resend-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: otpEmail.trim() }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof data?.detail === "string" ? data.detail : "Could not resend verification code.");
+      }
+      setInfoMsg(data?.message || "A new verification code has been sent.");
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : "Could not resend verification code.");
     } finally {
       setLoading(false);
     }
@@ -212,10 +272,14 @@ export default function SignInPage() {
             {/* Right Panel (Clean Sign In Form) */}
             <div className="md:w-7/12 bg-white p-8 sm:p-12 flex flex-col justify-center">
               <h2 className="text-3xl font-headline font-bold text-[#1E2227] tracking-tight">
-                {registering ? "Create account" : "Sign In"}
+                {otpStep ? "Verify email" : registering ? "Create account" : "Sign In"}
               </h2>
               <p className="text-xs text-[#6C737E] mt-1 mb-6">
-                {registering ? "Use your email to create a research account." : "Sign in to your research workspace."}
+                {otpStep
+                  ? `Enter the 6-digit code sent to ${otpEmail}.`
+                  : registering
+                    ? "Use your email to create a research account."
+                    : "Sign in to your research workspace."}
               </p>
 
               {errorMsg && (
@@ -223,6 +287,63 @@ export default function SignInPage() {
                   <AlertCircle size={14} /> {errorMsg}
                 </div>
               )}
+
+              {infoMsg && (
+                <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700">
+                  {infoMsg}
+                </div>
+              )}
+
+              {otpStep ? (
+                <form onSubmit={handleVerifyOtp} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-medium text-[#1E2227] mb-1.5">
+                      Verification Code
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+                      placeholder="123456"
+                      className="w-full bg-[#FAF4EE]/40 border border-[#E9DFD4] rounded-xl py-3 px-4 text-center text-lg tracking-[0.5em] font-mono text-[#1E2227] outline-none focus:border-accent transition-colors placeholder:text-[#9EA4AD]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loading || otpCode.length !== 6}
+                    className="w-full bg-accent text-white py-3 rounded-xl text-xs font-semibold hover:bg-accent-hover transition-all shadow-soft flex items-center justify-center gap-2 active:scale-98 disabled:opacity-50"
+                  >
+                    {loading ? "Verifying..." : "Verify & Sign In"} <ArrowRight size={14} />
+                  </button>
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleResendOtp}
+                      className="text-accent font-semibold hover:underline"
+                    >
+                      Resend code
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => {
+                        setOtpStep(false);
+                        setOtpCode("");
+                        setErrorMsg("");
+                        setInfoMsg("");
+                      }}
+                      className="text-[#6C737E] hover:underline"
+                    >
+                      Change email
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
 
               {(providers.google || providers.github) && (
                 <>
@@ -352,6 +473,8 @@ export default function SignInPage() {
                   {registering ? "Sign In" : "Sign Up"}
                 </button>
               </p>
+                </>
+              )}
             </div>
           </div>
         </main>
