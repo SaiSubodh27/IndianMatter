@@ -9,8 +9,10 @@ log = logging.getLogger("backend.database")
 MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017/")
 
 try:
-    client = MongoClient(MONGO_URL, serverSelectionTimeoutMS=2000)
-    DB_NAME = os.getenv("MONGO_DB_NAME", "IndianMatter")
+    timeout_ms = int(os.getenv("MONGO_SERVER_SELECTION_TIMEOUT_MS", "10000"))
+    client = MongoClient(MONGO_URL, serverSelectionTimeoutMS=timeout_ms)
+    client.admin.command("ping")
+    DB_NAME = os.getenv("MONGO_DB_NAME", "IndianMaterialsAI")
     db = client[DB_NAME]
 
     # Platform & User Management
