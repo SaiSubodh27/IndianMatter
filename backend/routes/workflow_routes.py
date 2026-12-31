@@ -173,6 +173,8 @@ class DFTInput(BaseModel):
     cutoff_ev: float = Field(default=520, gt=0, le=10000)
     kpoints: str = Field(default="4x4x4", max_length=30)
     notes: str = Field(default="", max_length=3000)
+    cif_filename: str = Field(default="", max_length=255)
+    cif_content: str = Field(default="", max_length=2_000_000)
 
 
 def send_dft_request(request_id):
@@ -181,22 +183,61 @@ def send_dft_request(request_id):
     if not doc:
         return
     host = os.getenv("SMTP_HOST")
-    sender = os.getenv("SMTP_FROM")
-    recipient = os.getenv("DFT_REQUEST_EMAIL")
+    sender = os.getenv("SMTP_FROM_EMAIL") or os.getenv("SMTP_FROM")
+    username = os.getenv("SMTP_USERNAME") or os.getenv("SMTP_USER")
+    password = os.getenv("SMTP_PASSWORD")
+    recipient = os.getenv("DFT_REQUEST_EMAIL") or sender
     if not all((host, sender, recipient)):
         requests.update_one({"_id": request_id}, {"$set": {"delivery": "pending_configuration"}})
         return
     try:
+        details = doc.get("details", {})
+        cif_content = details.get("cif_content") or ""
+        cif_filename = (details.get("cif_filename") or "").strip()
+        if cif_filename:
+            cif_filename = os.path.basename(cif_filename)
+            if not cif_filename.lower().endswith(".cif"):
+                cif_filename += ".cif"
+        elif cif_content:
+            safe_formula = "".join(c for c in details.get("formula", "structure") if c.isalnum() or c in "-_") or "structure"
+            cif_filename = f"{safe_formula}.cif"
+
         msg = EmailMessage()
-        msg["Subject"] = "DFT validation request " + request_id
-        msg["From"] = sender
+        msg["Subject"] = f"IndianMatter DFT Request: {details.get('formula', '')} ({request_id[:8]})"
+        msg["From"] = f"IndianMatter Platform <{sender}>"
         msg["To"] = recipient
-        msg.set_content("Request ID: " + request_id + "\nRequester: " + doc["email"] +
-                        "\nDetails: " + str(doc["details"]))
+        if doc.get("email"):
+            msg["Reply-To"] = doc["email"]
+
+        body_lines = [
+            "New DFT Validation Request submitted on IndianMatter",
+            "-" * 52,
+            f"Request ID   : {request_id}",
+            f"Requester    : {doc.get('user_name') or 'Researcher'} <{doc.get('email', '')}>",
+            f"Organization : {doc.get('organization') or 'Not specified'}",
+            f"Formula / ID : {details.get('formula', '')}",
+            f"Functional   : {details.get('functional', '')}",
+            f"Cutoff (eV)  : {details.get('cutoff_ev', '')}",
+            f"k-point mesh : {details.get('kpoints', '')}",
+            f"Attached CIF : {cif_filename if cif_content else 'None'}",
+            "",
+            "Additional Notes:",
+            details.get("notes") or "(none)",
+        ]
+        msg.set_content("\n".join(body_lines))
+
+        if cif_content:
+            msg.add_attachment(
+                cif_content.encode("utf-8"),
+                maintype="chemical",
+                subtype="x-cif",
+                filename=cif_filename,
+            )
+
         with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=20) as smtp:
             smtp.starttls(context=ssl.create_default_context())
-            if os.getenv("SMTP_USER"):
-                smtp.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
+            if username and password:
+                smtp.login(username, password)
             smtp.send_message(msg)
         requests.update_one({"_id": request_id}, {"$set": {"delivery": "sent"}})
     except Exception:
@@ -206,13 +247,22 @@ def send_dft_request(request_id):
 
 @router.post("/dft", status_code=202)
 def request_dft(payload: DFTInput, tasks: BackgroundTasks, user=Depends(get_current_user)):
+    if payload.cif_filename and not payload.cif_filename.lower().endswith(".cif"):
+        raise HTTPException(status_code=422, detail="Attached file must be a .cif file.")
     request_id = str(uuid4())
+    details = payload.model_dump()
     collection("dft_requests").insert_one({
-        "_id": request_id, "owner": user["_id"], "email": user["email"],
-        "details": payload.model_dump(), "created_at": now(), "delivery": "queued",
+        "_id": request_id,
+        "owner": user["_id"],
+        "email": user["email"],
+        "user_name": user.get("name"),
+        "organization": user.get("organization"),
+        "details": details,
+        "created_at": now(),
+        "delivery": "queued",
     })
     tasks.add_task(send_dft_request, request_id)
-    return {"id": request_id, "status": "requested", "message": "Request stored for review."}
+    return {"id": request_id, "status": "requested", "message": "Request stored and queued for email delivery to the IndianMatter team."}
 
 
 @router.get("/dft")
