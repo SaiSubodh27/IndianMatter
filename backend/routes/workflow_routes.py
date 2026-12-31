@@ -282,8 +282,16 @@ def save_result(payload: SavedResultInput, user=Depends(get_current_user)):
         raise HTTPException(413, "Result is too large.")
     record_id = str(uuid4())
     collection("user_saved_results").insert_one({
-        "_id": record_id, "id": record_id, "owner": user["_id"],
-        "formula": payload.formula, "result": payload.result, "created_at": now(),
+        "_id": record_id,
+        "id": record_id,
+        "owner": user["_id"],
+        "owner_email": user.get("email"),
+        "owner_name": user.get("name"),
+        "owner_organization": user.get("organization"),
+        "owner_role": user.get("role", "researcher"),
+        "formula": payload.formula,
+        "result": payload.result,
+        "created_at": now(),
     })
     return {"id": record_id}
 
