@@ -1,4 +1,7 @@
 import os
+import hmac
+import hashlib
+import secrets
 from datetime import datetime, timedelta
 from fastapi import APIRouter, HTTPException, status, Request
 from fastapi.responses import RedirectResponse
@@ -18,8 +21,9 @@ from auth import (
     create_access_token,
     ACCESS_TOKEN_EXPIRE_MINUTES,
 )
-from db_models import UserCreate, UserLogin, GoogleLogin, Token
+from db_models import UserCreate, UserLogin, GoogleLogin, Token, VerifyOTPRequest, ResendOTPRequest
 from database import users_collection
+from email_service import send_otp_email
 
 router = APIRouter()
 
@@ -80,6 +84,10 @@ def register(payload: UserCreate):
         )
 
     now = datetime.utcnow()
+    otp = f"{secrets.randbelow(900000) + 100000}"
+    otp_hash = hashlib.sha256(otp.encode("utf-8")).hexdigest()
+    otp_expiry = now + timedelta(minutes=10)
+
     user_doc = {
         "email": email,
         "hashed_password": get_password_hash(payload.password),
@@ -90,6 +98,9 @@ def register(payload: UserCreate):
         "role": "researcher",
         "is_active": True,
         "email_verified": False,
+        "otp_hash": otp_hash,
+        "otp_expiry": otp_expiry,
+        "otp_attempts": 0,
         "provider": "email",
         "providers": ["email"],
         "created_at": now,
@@ -100,6 +111,8 @@ def register(payload: UserCreate):
     result = users_collection.insert_one(user_doc)
     user_doc["_id"] = result.inserted_id
 
+    email_sent = send_otp_email(to_email=email, otp_code=otp, user_name=payload.name)
+
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
         data={"sub": email}, expires_delta=access_token_expires
@@ -109,7 +122,105 @@ def register(payload: UserCreate):
         access_token=access_token,
         token_type="bearer",
         user=_user_public_dict(user_doc),
+        otp_sent=email_sent,
     )
+
+
+@router.post("/verify-otp", response_model=Token)
+def verify_otp(payload: VerifyOTPRequest):
+    if users_collection is None:
+        raise HTTPException(status_code=503, detail="Account database unavailable.")
+    email = payload.email.strip().lower()
+    user = users_collection.find_one({"email": email})
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or session expired.",
+        )
+
+    stored_otp_hash = user.get("otp_hash")
+    otp_expiry = user.get("otp_expiry")
+    attempts = int(user.get("otp_attempts", 0))
+
+    if not stored_otp_hash or not otp_expiry:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active verification code found. Please request a new code.",
+        )
+
+    if attempts >= 5:
+        users_collection.update_one(
+            {"_id": user["_id"]},
+            {"$unset": {"otp_hash": "", "otp_expiry": "", "otp_attempts": ""}},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed verification attempts. Please request a new code.",
+        )
+
+    if datetime.utcnow() > otp_expiry:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code has expired. Please request a new one.",
+        )
+
+    candidate_hash = hashlib.sha256(payload.otp.strip().encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(stored_otp_hash, candidate_hash):
+        users_collection.update_one(
+            {"_id": user["_id"]},
+            {"$inc": {"otp_attempts": 1}},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Incorrect verification code. Please check and try again.",
+        )
+
+    now = datetime.utcnow()
+    users_collection.update_one(
+        {"_id": user["_id"]},
+        {
+            "$unset": {"otp_hash": "", "otp_expiry": "", "otp_attempts": ""},
+            "$set": {"email_verified": True, "last_login": now},
+        },
+    )
+    user["email_verified"] = True
+    user["last_login"] = now
+
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": email}, expires_delta=access_token_expires
+    )
+    return Token(
+        access_token=access_token,
+        token_type="bearer",
+        user=_user_public_dict(user),
+    )
+
+
+@router.post("/resend-otp")
+def resend_otp(payload: ResendOTPRequest):
+    if users_collection is None:
+        raise HTTPException(status_code=503, detail="Account database unavailable.")
+    email = payload.email.strip().lower()
+    user = users_collection.find_one({"email": email})
+    if not user:
+        return {"status": "otp_sent", "message": f"If an account exists, a verification code was sent to {email}."}
+
+    otp = f"{secrets.randbelow(900000) + 100000}"
+    otp_hash = hashlib.sha256(otp.encode("utf-8")).hexdigest()
+    otp_expiry = datetime.utcnow() + timedelta(minutes=10)
+
+    users_collection.update_one(
+        {"_id": user["_id"]},
+        {"$set": {"otp_hash": otp_hash, "otp_expiry": otp_expiry, "otp_attempts": 0}},
+    )
+    sent = send_otp_email(to_email=email, otp_code=otp, user_name=user.get("name"))
+    if not sent:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to deliver verification email. Please check SMTP configuration.",
+        )
+    return {"status": "otp_sent", "message": f"A new verification code has been sent to {email}."}
 
 
 @router.post("/login", response_model=Token)

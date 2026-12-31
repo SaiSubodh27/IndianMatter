@@ -61,6 +61,16 @@ class Token(BaseModel):
     access_token: str
     token_type: str
     user: dict
+    otp_sent: Optional[bool] = None
+
+
+class VerifyOTPRequest(BaseModel):
+    email: EmailStr
+    otp: str
+
+
+class ResendOTPRequest(BaseModel):
+    email: EmailStr
 
 
 class MaterialSaveRequest(BaseModel):
