@@ -122,7 +122,7 @@ def validate_structure(
 
     # --- occupancy sums ---
     try:
-        worst = max(max(site.species.num_atoms for site in structure), default=1.0)
+        worst = max((site.species.num_atoms for site in structure), default=1.0)
         if worst > 1.0 + OCCUPANCY_TOL:
             rep.add("occupancy_sum", "fail", value=worst,
                     detail=f"site occupancy {worst:.4f} > 1")
@@ -189,7 +189,7 @@ def validate_structure(
                 mv = Element(el.symbol).molar_volume  # cm3/mol
                 ref += amt * (mv * A3_PER_CM3 / N_AVOGADRO)  # Å3 per atom
         if ref > 0:
-            ratio = vol_per_atom / ref
+            ratio = structure.volume / ref
             lo, hi = VOLUME_FACTOR_RANGE
             status = "pass" if lo <= ratio <= hi else "warn"
             rep.add("volume_per_atom", status, value=vol_per_atom,
@@ -203,7 +203,7 @@ def validate_structure(
     if check_roundtrip:
         try:
             from pymatgen.io.cif import CifWriter
-            cif_text = str(CifWriter(structure, symprec=0.01))
+            cif_text = str(CifWriter(structure, symprec=None))
             rt = Structure.from_str(cif_text, fmt="cif")
             same_comp = rt.composition.reduced_formula == structure.composition.reduced_formula
             same_sites = len(rt) == len(structure)

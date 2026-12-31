@@ -75,6 +75,7 @@ def test_sg_sweep_distorted_is_ambiguous():
 # ---------------- P3: LLM fallback ----------------
 
 def test_llm_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.delenv("LLM_RECOGNITION", raising=False)
     monkeypatch.setenv("LLM_API_BASE", "https://api.groq.com/openai/v1")
     monkeypatch.setenv("LLM_MODEL", "openai/gpt-oss-120b")
@@ -111,6 +112,7 @@ def test_llm_valid_json_accepted_and_needs_confirmation(monkeypatch):
 
 def test_recognition_llm_flag_off_byte_identical(monkeypatch):
     """Regression: with the flag off, the LLM HTTP client is never invoked."""
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.delenv("LLM_RECOGNITION", raising=False)
     called = {"n": 0}
 

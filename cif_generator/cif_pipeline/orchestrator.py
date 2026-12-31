@@ -160,6 +160,10 @@ def run_pipeline(
         return PipelineResult(**kwargs)
 
     raw = getattr(query, "raw_input", None) or ""
+    user_fields = {name: getattr(query, name, None) for name in
+                   ("is_doped_hint", "host_formula", "dopant_element", "dopant_fraction",
+                    "host_site_species", "space_group", "co_dopants")
+                   if getattr(query, name, None) is not None}
     _t = time.perf_counter()
     if not raw.strip():
         trace.fail("S1_input_guard", ErrorCode.E101, "empty or blank input",
@@ -195,6 +199,12 @@ def run_pipeline(
     # or expand abbreviations before classification or database searches touch it.
     _t = time.perf_counter()
     recognition = recognize_compound_formula(raw, ask_user)
+    from .recognition_llm import review_recognition
+    _review_start = time.perf_counter()
+    recognition_review = review_recognition(raw, recognition.resolved_formula, user_fields)
+    if recognition_review is not None:
+        trace.record("S2_gemini_recognition", "ok" if recognition_review["status"] == "reviewed" else "warn",
+                     ms=(time.perf_counter() - _review_start) * 1000, data=recognition_review)
     if not recognition.success:
         trace.fail(
             "S2_recognition", ErrorCode.E201,
@@ -257,6 +267,17 @@ def run_pipeline(
         ms=(time.perf_counter() - _t) * 1000,
         data={"is_doped": is_doped},
     )
+    from .recognition_llm import review_classification
+    _review_start = time.perf_counter()
+    classification_review = review_classification(raw, recognized_formula, is_doped, user_fields)
+    if classification_review is not None:
+        review_status = classification_review["status"]
+        trace.record("S3_gemini_classification", "ok" if review_status == "agree" else "warn",
+                     ms=(time.perf_counter() - _review_start) * 1000, data=classification_review)
+        if review_status in ("conflict", "ambiguous") and query.is_doped_hint is None:
+            return _result(cif_string=None, source="classification_needs_confirmation",
+                           notes="Gemini and the local classifier need clarification. Confirm whether the material is doped or undoped and provide any missing substitution details.",
+                           recognition_result=recognition)
     classification_reasoning = (
         f"is_doped_hint={query.is_doped_hint}" if query.is_doped_hint is not None else
         "resolved via phrasing/formula-shape heuristics (see classify.py)"
@@ -460,6 +481,10 @@ def run_pipeline(
     trace.skipped("S6_internal_search", "internal database disabled by user decision")
 
     log.info("Confirmed: not found in any external or internal database. Proceeding to generation.")
+    trace.record("S8_generation_route", "ok", data={
+        "route": "doped_parent_substitution" if is_doped else "undoped_structure_generation",
+        "reason": "Resolved classification after database search",
+    })
 
     # --- Stage 4a: undoped generation ---
     if not is_doped:
@@ -572,6 +597,21 @@ def run_pipeline(
         message="" if doped_validation.is_valid else doped_validation.notes[:200],
         data={"occupancy_sum": doped_validation.occupancy_sum},
     )
+    from .candidate_search import checked_cif, check_substitution
+    expected_doped_comp = doped_structure.composition
+    if not doped_validation.is_valid:
+        trace.fail("S9_cif_gate", ErrorCode.E1001, doped_validation.notes)
+        return _result(cif_string=None, source="failed", notes="Doped structure failed validation: " + doped_validation.notes,
+                       normalization_trace=normalization_trace, recognition_result=recognition,
+                       doped_validation=doped_validation, is_reliable=False)
+    try:
+        check_substitution(parent_structure, doped_structure, doping_spec)
+        checked_cif(doped_structure, expected_doped_comp, require_ordered=False)
+        trace.record("S9_cif_gate", "ok", data={"representation": "ordered" if doped_structure.is_ordered else "VCA"})
+    except Exception as err:
+        trace.fail("S9_cif_gate", ErrorCode.E1001, str(err))
+        return _result(cif_string=None, source="failed", notes=f"Doped CIF failed export checks: {err}",
+                       normalization_trace=normalization_trace, recognition_result=recognition, is_reliable=False)
 
     # --- representation sweep (validation Mode C2) ---------------------------
     # The flag re-decorates the doped structure into vca / enumeration / sqs /
@@ -581,7 +621,7 @@ def run_pipeline(
     # when needed (recorded as relaxation_skipped).
     if representation:
         _vca_pre = (None if doped_structure.is_ordered
-                    else structure_to_cif(doped_structure))
+                    else checked_cif(doped_structure, expected_doped_comp, require_ordered=False))
         if not doped_validation.is_valid:
             # Mirror the default invalid-structure gate: never sweep a base the
             # pipeline's own validation already flagged.
@@ -627,7 +667,14 @@ def run_pipeline(
                 recognition_result=recognition,
                 doping_spec=doping_spec,
             )
-        _cifs = [structure_to_cif(st) for st, _meta in outs]
+        try:
+            _cifs = [checked_cif(st, expected_doped_comp, require_ordered=representation != "vca") for st, _meta in outs]
+            if not _cifs:
+                raise ValueError("no candidates returned")
+        except Exception as err:
+            trace.fail("S9_cif_gate", ErrorCode.E1001, str(err))
+            return _result(cif_string=None, source="failed", notes=f"Candidate CIF failed export checks: {err}",
+                           normalization_trace=normalization_trace, recognition_result=recognition, is_reliable=False)
         _cfgs = [
             {"rank": (_meta.get("rank") or i + 1),
              "score": _meta.get("score"),
@@ -642,6 +689,12 @@ def run_pipeline(
                      f"from {len(doped_structure)}-atom doped base"),
             data={"representation": representation, "n_configs": len(_cifs)},
         )
+        sweep_report = _validate_final(outs[0][0], expected_doped_comp.formula, trace)
+        if sweep_report is None or not sweep_report["passed"]:
+            trace.fail("S11_export_gate", ErrorCode.E1001, "Representation validation failed")
+            return _result(cif_string=None, source="failed", notes="Representation validation failed.",
+                           normalization_trace=normalization_trace, recognition_result=recognition,
+                           validation_report=sweep_report, is_reliable=False)
         return _result(
             cif_string=_cifs[0],
             source="generated_doped",
@@ -652,7 +705,7 @@ def run_pipeline(
             normalization_trace=normalization_trace,
             doped_validation=doped_validation,
             recognition_result=recognition,
-            is_reliable=True,
+            is_reliable=False,
             relaxation_skipped=True,
             relaxation_status="SKIPPED (representation sweep)",
             doping_spec=doping_spec,
@@ -660,7 +713,7 @@ def run_pipeline(
             representation=representation,
             vca_cif_string=_vca_pre,
             enumerated_configs=_cfgs,
-            validation_report=_validate_final(outs[0][0], doping_spec.host_formula, trace),
+            validation_report=sweep_report,
         )
 
     # --- P5: order disordered output BEFORE relaxation when requested ---
@@ -668,7 +721,7 @@ def run_pipeline(
     x_real_note = ""
     # Mode C (validation): keep the pre-ordering VCA/average CIF so callers can
     # compare the average structure against disordered (COD) references.
-    vca_cif_string = None if doped_structure.is_ordered else structure_to_cif(doped_structure)
+    vca_cif_string = None if doped_structure.is_ordered else checked_cif(doped_structure, expected_doped_comp, require_ordered=False)
     enumerated_configs = None
     if ordered_output and not doped_structure.is_ordered and doped_validation.is_valid:
         if doping_spec.co_dopants:
@@ -780,6 +833,13 @@ def run_pipeline(
             enumerated_configs=enumerated_configs,
         )
 
+    try:
+        checked_cif(doped_structure, expected_doped_comp, require_ordered=ordered_output)
+    except Exception as err:
+        trace.fail("S9_ordered_gate", ErrorCode.E914, str(err))
+        return _result(cif_string=None, source="failed", notes=f"Requested CIF representation could not be produced: {err}",
+                       normalization_trace=normalization_trace, recognition_result=recognition, is_reliable=False)
+    trace.record("S9_ordered_gate", "ok", data={"ordered": bool(doped_structure.is_ordered)})
     _t = time.perf_counter()
     relax_result = relax_with_mace(doped_structure, mace_model_path)
 
@@ -791,10 +851,10 @@ def run_pipeline(
             message=f"did not converge (max force {relax_result.max_force:.3f} eV/A)",
         )
         return _result(
-            cif_string=structure_to_cif(doped_structure),
-            source="generated_doped",
+            cif_string=None,
+            source="failed",
             notes=f"WARNING: relaxation did not converge (max force {relax_result.max_force:.3f} eV/A). "
-            f"Returning unrelaxed/partially-relaxed structure - inspect before use.",
+            f"No accepted CIF was exported.",
             normalization_trace=normalization_trace,
             doped_validation=doped_validation,
             recognition_result=recognition,
@@ -842,8 +902,24 @@ def run_pipeline(
             except Exception:
                 final_sg = "P1"
 
+    try:
+        final_cif = checked_cif(relax_result.structure, expected_doped_comp, require_ordered=ordered_output)
+    except Exception as err:
+        trace.fail("S11_export_gate", ErrorCode.E1001, str(err))
+        return _result(cif_string=None, source="failed", notes=f"Final CIF failed export checks: {err}",
+                       normalization_trace=normalization_trace, recognition_result=recognition, is_reliable=False)
+    report = _validate_final(relax_result.structure, expected_doped_comp.formula, trace)
+    critical = {"occupancy_sum", "min_interatomic_distance", "composition_drift", "cif_roundtrip"}
+    critical_error = report and any(i["check"] in critical and i["status"] in ("fail", "error")
+                                    for i in report["items"])
+    if report is None or not report["passed"] or critical_error:
+        trace.fail("S11_export_gate", ErrorCode.E1001, "Final structural validation failed")
+        return _result(cif_string=None, source="failed", notes="Final structural validation failed.",
+                       normalization_trace=normalization_trace, recognition_result=recognition,
+                       validation_report=report, is_reliable=False)
+    trace.record("S11_export_gate", "ok", data={"roundtrip": True, "composition": True})
     doped_final = _result(
-        cif_string=structure_to_cif(relax_result.structure),
+        cif_string=final_cif,
         source="generated_doped",
         notes=notes_str,
         normalization_trace=normalization_trace,
@@ -860,7 +936,7 @@ def run_pipeline(
         representation=doped_representation,
         vca_cif_string=vca_cif_string,
         enumerated_configs=enumerated_configs,
-        validation_report=_validate_final(relax_result.structure, doping_spec.host_formula, trace),
+        validation_report=report,
     )
     if not disable_db_search:
         cache_put(_key, doped_final)

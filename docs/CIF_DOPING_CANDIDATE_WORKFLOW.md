@@ -1,11 +1,19 @@
 # CIF doping candidate workflow
 
-1. Recognize the requested composition and resolve the host, substituting species and fraction. An optional language model can suggest a formula when deterministic recognition fails. Suggestions require confirmation.
-2. Search for the parent CIF in the configured databases or internal library. The existing parent-generation fallback is used when no reference is found.
+1. Recognize the requested composition. With Gemini configured, independently review the input and record up to five suggestions in `S2_gemini_recognition`. The local parser remains authoritative. A formula obtained only from the model requires confirmation.
+2. Classify the request as doped or undoped locally. Gemini independently checks the classification in `S3_gemini_classification`. Conflicts or ambiguity require an explicit user classification. Provider failures are recorded and the local result is used.
+3. Search for an existing CIF. For a doped request without a match, resolve the parent from configured sources or the parent-generation fallback.
 3. Identify symmetry-distinct host sites. Existing family rules and coordination evidence guide site selection. The trace includes approximate anion coordination and Shannon-radius comparisons using default oxidation states. Missing radii and uncertain sites need review.
 4. Build the fractional VCA representation for the selected site. The original VCA CIF is retained in the result.
 5. For ordered output with a single dopant and one fractional orbit, construct an integer-composition supercell. Enumerate up to 64 configurations. Larger pools use eight seeded SQS-style samples, subject to the 200-atom and 64-site limits. Rank by the implemented Warren–Cowley deviation. This measures randomness, and does not establish thermodynamic stability.
 6. Pass the selected structure to the existing relaxation and validation stages. The trace reports the search method, number of possible combinations, number evaluated, scores, and any fallback. Co-doping or unsupported sizes use the existing ordering path. Review warnings and relaxation status before using the CIF.
+
+The S9 gate checks the requested substitution, occupancy, finite cell and coordinates,
+minimum separation, and the composition of the serialized CIF. Ordered output
+requires integer sites. Export uses P1 to preserve the selected decoration.
+The final export is checked again after relaxation. Failed gates and unconverged
+relaxation return no accepted CIF. Charge and symmetry checks can still produce
+warnings. A passing structural check does not prove physical stability.
 
 The candidate search varies decorations on the selected orbit. It does not enumerate all possible phases, oxidation states, defects or site assignments. The seeded search does not guarantee a global optimum. A fractional VCA CIF is an average-occupancy representation and may not be suitable for atomistic relaxation.
 
@@ -19,11 +27,18 @@ LLM_PROVIDER=gemini
 LLM_MODEL=<model ID available to your account>
 LLM_API_KEY=<server-side API key>
 LLM_CANDIDATE_REVIEW=on
+LLM_CLASSIFICATION_CHECK=on
 ```
 
 Use `LLM_PROVIDER=grok` for Grok. Provider presets select their OpenAI-compatible chat endpoint. To use a custom endpoint, leave `LLM_PROVIDER` unset and set `LLM_API_BASE` and `LLM_MODEL` instead. Provider presets take precedence over `LLM_API_BASE`.
 
-Enabling this fallback sends unrecognized input to the selected provider and may incur API charges. Candidate scoring remains local and deterministic. No API key is required for the structural search. A live provider call requires a valid key and model access.
+With the Gemini provider and a key configured, recognition and candidate review
+default to on. Classification review defaults to on for configured providers.
+Recognition and classification send user input on each request. Candidate
+review sends limited structural information when generation reaches that stage.
+Calls may incur charges and disclose materials data to the provider. Local
+candidate scoring remains deterministic. Configure the API key in the deployment
+secret store separately. Never commit it to Git.
 
 ## Gemini review
 

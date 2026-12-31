@@ -29,6 +29,7 @@ def test_reject_other_fractional_species():
 
 def test_pipeline_uses_candidate_search(monkeypatch):
     from cif_pipeline import orchestrator
+    monkeypatch.setenv("LLM_RECOGNITION", "off")
     parent = Structure(Lattice.cubic(4.2), ["Mg", "O"],
                        [[0, 0, 0], [0.5, 0.5, 0.5]])
     spec = DopingSpec("MgO", "Mg", "Ni", 0.5)
@@ -41,6 +42,29 @@ def test_pipeline_uses_candidate_search(monkeypatch):
     steps = {step["step"]: step for step in result.trace}
     assert steps["S9_candidate_search"]["status"] == "ok"
     assert result.vca_cif_string and result.cif_string and result.is_ordered
+
+
+def test_export_gate_rejects_wrong_composition_and_fractional_output():
+    from pymatgen.core import Composition
+    from cif_pipeline.candidate_search import checked_cif
+    base = Structure(Lattice.cubic(4.2), [{"Mg": .5, "Ni": .5}, "O"],
+                     [[0, 0, 0], [.5, .5, .5]])
+    assert checked_cif(base, base.composition, require_ordered=False)
+    with pytest.raises(ValueError, match="fractional"):
+        checked_cif(base, base.composition)
+    with pytest.raises(ValueError, match="composition"):
+        checked_cif(base, Composition("MgO"), require_ordered=False)
+
+
+def test_classification_conflict_is_reported(monkeypatch):
+    from cif_pipeline import recognition_llm as llm
+    monkeypatch.setenv("LLM_RECOGNITION", "on")
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "test")
+    monkeypatch.setenv("LLM_API_KEY", "test")
+    monkeypatch.setenv("LLM_CLASSIFICATION_CHECK", "on")
+    monkeypatch.setattr(llm, "_call_llm", lambda *a, **k: '{"is_doped": true, "reason": "substitution", "suggestions": []}')
+    assert llm.review_classification("input", "MgO", False)["status"] == "conflict"
 
 
 @pytest.mark.parametrize("provider,base", [

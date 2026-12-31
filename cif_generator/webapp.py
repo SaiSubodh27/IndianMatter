@@ -532,10 +532,14 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
             "status": "completed",
         })
 
+    classification_step = next((s for s in result.trace if s["step"] == "S3_gemini_classification"), None)
     timeline.append({
         "stage": "Stage 0a: Classification & Dopant Parsing",
-        "description": "Determined doped vs undoped; extracted doping spec and host matrix",
-        "status": "completed",
+        "description": ("Local classification checked by Gemini. " +
+                        str(classification_step.get("data", {}).get("reason", "")))
+                       if classification_step else "Local doped or undoped classification.",
+        "status": "needs_confirmation" if result.source == "classification_needs_confirmation" else
+                  "warning" if classification_step and classification_step["status"] == "warn" else "completed",
     })
     timeline.append({
         "stage": "Stage 0b: Normalization & Multiplicity Trace",
