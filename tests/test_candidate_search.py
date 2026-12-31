@@ -57,3 +57,18 @@ def test_provider_configuration(monkeypatch, provider, base):
     assert llm_enabled()
     monkeypatch.delenv("LLM_API_KEY")
     assert not llm_enabled()
+
+
+def test_candidate_review_is_advisory_and_rejects_invented_ids(monkeypatch):
+    from cif_pipeline import recognition_llm as llm
+    monkeypatch.setenv("LLM_RECOGNITION", "on")
+    monkeypatch.setenv("LLM_CANDIDATE_REVIEW", "on")
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "test")
+    monkeypatch.setenv("LLM_API_KEY", "test")
+    base = Structure(Lattice.cubic(4), ["Ni", "O"], [[0, 0, 0], [.5, .5, .5]])
+    reps = [SimpleNamespace(structure=base, score=0.2)]
+    monkeypatch.setattr(llm, "_call_llm", lambda *a, **k: '{"candidate_id": 9, "reason": "x", "limitations": []}')
+    assert llm.review_candidates(reps, {}, "Ni")["status"] == "unavailable"
+    monkeypatch.setattr(llm, "_call_llm", lambda *a, **k: '{"candidate_id": 1, "reason": "lowest score", "limitations": ["No energy"]}')
+    assert llm.review_candidates(reps, {}, "Ni")["candidate_id"] == 1

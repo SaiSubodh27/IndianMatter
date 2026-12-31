@@ -18,8 +18,42 @@ LLM_RECOGNITION=on
 LLM_PROVIDER=gemini
 LLM_MODEL=<model ID available to your account>
 LLM_API_KEY=<server-side API key>
+LLM_CANDIDATE_REVIEW=on
 ```
 
 Use `LLM_PROVIDER=grok` for Grok. Provider presets select their OpenAI-compatible chat endpoint. To use a custom endpoint, leave `LLM_PROVIDER` unset and set `LLM_API_BASE` and `LLM_MODEL` instead. Provider presets take precedence over `LLM_API_BASE`.
 
 Enabling this fallback sends unrecognized input to the selected provider and may incur API charges. Candidate scoring remains local and deterministic. No API key is required for the structural search. A live provider call requires a valid key and model access.
+
+## Gemini review
+
+The system prompts live in `cif_generator/cif_pipeline/recognition_llm.py` as
+`RECOGNITION_SYSTEM` and `CANDIDATE_SYSTEM`. Recognition extracts explicit
+formulas or unambiguous names and requests confirmation. It does not produce a
+complete structured doping specification. The existing classifier resolves that.
+
+With `LLM_CANDIDATE_REVIEW=on`, the backend sends up to eight ranked candidates'
+formulas, lattice lengths, dopant fractional positions (up to 32 per candidate),
+scores, search coverage and site evidence. This can disclose unpublished
+materials data to the provider. Disable review if that is inappropriate.
+The response is validated for valid candidate IDs and recorded in
+`S9_candidate_review`. It is advisory and cannot override the local ranking.
+Provider errors leave the local result unchanged. Review incurs an extra API call.
+
+## Execution details
+
+The main entry point is `orchestrator.run_pipeline`. A cache hit or matching
+database record can return before generation. Explicit representation sweeps
+use their own path. The default ordered path builds the selected fractional
+structure, then invokes `candidate_search.select_candidate` when validation
+passes and a single mixed orbit is supported. The smallest denominator of the
+total dopant count determines the supercell multiplier, up to the precision and
+size limits. Replication uses the shortest lattice axis. The search evaluates
+every decoration when there are at most 64 combinations and otherwise evaluates
+eight seeded random decorations. This is SQS-style sampling, with no guarantee
+of an optimized SQS. The ranking uses the implemented Warren–Cowley score.
+
+The result proceeds to MACE relaxation where available and applicable, followed
+by the existing validation checks. The result includes the original fractional
+CIF and trace. Relaxation can be skipped or fail. Inspect the result status and
+validation report. No DFT calculation runs in this path.

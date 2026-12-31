@@ -523,6 +523,7 @@ def run_pipeline(
         ms=(time.perf_counter() - _t) * 1000,
         data={"host_formula": doping_spec.host_formula},
     )
+    evidence = []
     try:
         from .candidate_search import radius_evidence
         evidence = radius_evidence(parent_structure, doping_spec.host_site_species,
@@ -689,6 +690,12 @@ def run_pipeline(
                 trace.record("S9_candidate_search", "ok",
                              ms=(time.perf_counter() - _search_start) * 1000,
                              data=_search_info)
+                from .recognition_llm import review_candidates
+                _review_start = time.perf_counter()
+                _review = review_candidates(_reps, _search_info, doping_spec.dopant_species, evidence)
+                if _review is not None:
+                    trace.record("S9_candidate_review", "ok" if _review["status"] == "advisory" else "warn",
+                                 ms=(time.perf_counter() - _review_start) * 1000, data=_review)
             except Exception as err:
                 trace.record("S9_candidate_search", "warn",
                              ms=(time.perf_counter() - _search_start) * 1000,
