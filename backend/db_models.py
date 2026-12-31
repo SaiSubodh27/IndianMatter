@@ -35,6 +35,12 @@ class UserInDB(BaseModel):
     email: EmailStr
     hashed_password: Optional[str] = None
     name: Optional[str] = None
+    phone: Optional[str] = None
+    organization: Optional[str] = None
+    picture: Optional[str] = None
+    role: str = "researcher"
+    is_active: bool = True
+    email_verified: bool = False
     provider: str = "email"
     providers: List[str] = ["email"]
     google_id: Optional[str] = None
@@ -43,6 +49,12 @@ class UserInDB(BaseModel):
     last_login: datetime
     saved_materials: List[SavedMaterial] = []
     prediction_history: List[PredictionHistory] = []
+
+
+class UserProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    organization: Optional[str] = None
 
 
 class Token(BaseModel):

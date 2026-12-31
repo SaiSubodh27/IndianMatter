@@ -47,11 +47,19 @@ oauth.register(
 
 def _user_public_dict(user: dict) -> dict:
     """Strip sensitive fields before returning a user object to the client."""
+    primary_provider = user.get("provider", "email")
     return {
         "id": str(user.get("_id")),
         "email": user.get("email"),
         "name": user.get("name"),
-        "provider": user.get("provider", "email"),
+        "phone": user.get("phone"),
+        "organization": user.get("organization"),
+        "picture": user.get("picture"),
+        "role": user.get("role", "researcher"),
+        "is_active": user.get("is_active", True),
+        "email_verified": user.get("email_verified", primary_provider in ("google", "github")),
+        "provider": primary_provider,
+        "providers": user.get("providers", [primary_provider]),
         "created_at": user.get("created_at"),
         "last_login": user.get("last_login"),
     }
@@ -61,9 +69,10 @@ def _user_public_dict(user: dict) -> dict:
 def register(payload: UserCreate):
     if users_collection is None:
         raise HTTPException(status_code=503, detail="Account database unavailable.")
+    email = payload.email.strip().lower()
     if not payload.password.strip() or len(payload.password.encode("utf-8")) > 72:
         raise HTTPException(status_code=422, detail="Enter a password of up to 72 UTF-8 bytes.")
-    existing = users_collection.find_one({"email": payload.email})
+    existing = users_collection.find_one({"email": email})
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -72,10 +81,17 @@ def register(payload: UserCreate):
 
     now = datetime.utcnow()
     user_doc = {
-        "email": payload.email,
+        "email": email,
         "hashed_password": get_password_hash(payload.password),
         "name": payload.name,
+        "phone": None,
+        "organization": None,
+        "picture": None,
+        "role": "researcher",
+        "is_active": True,
+        "email_verified": False,
         "provider": "email",
+        "providers": ["email"],
         "created_at": now,
         "last_login": now,
         "saved_materials": [],
@@ -86,7 +102,7 @@ def register(payload: UserCreate):
 
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
-        data={"sub": payload.email}, expires_delta=access_token_expires
+        data={"sub": email}, expires_delta=access_token_expires
     )
 
     return Token(
@@ -100,28 +116,37 @@ def register(payload: UserCreate):
 def login(payload: UserLogin):
     if users_collection is None:
         raise HTTPException(status_code=503, detail="Account database unavailable.")
-    user = users_collection.find_one({"email": payload.email})
-    if not user or not user.get("hashed_password"):
+    email = payload.email.strip().lower()
+    user = users_collection.find_one({"email": email})
+    stored_hash = (user or {}).get("hashed_password") or (user or {}).get("password")
+    if not user or not stored_hash:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password.",
         )
 
-    if not verify_password(payload.password, user["hashed_password"]):
+    if not user.get("is_active", True):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is disabled.",
+        )
+
+    if not verify_password(payload.password, stored_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password.",
         )
 
+    now = datetime.utcnow()
     users_collection.update_one(
         {"_id": user["_id"]},
-        {"$set": {"last_login": datetime.utcnow()}}
+        {"$set": {"last_login": now}}
     )
-    user["last_login"] = datetime.utcnow()
+    user["last_login"] = now
 
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
-        data={"sub": payload.email}, expires_delta=access_token_expires
+        data={"sub": email}, expires_delta=access_token_expires
     )
 
     return Token(
@@ -162,13 +187,16 @@ async def google_callback(request: Request):
     if not user_info:
         return RedirectResponse(f"{frontend_url}/signin?error=missing_user_info")
         
-    email = user_info.get("email")
+    email = (user_info.get("email") or "").strip().lower()
     email_verified = user_info.get("email_verified", False)
     name = user_info.get("name")
+    picture = user_info.get("picture")
     google_id = user_info.get("sub")
     
     if not email or not email_verified:
         return RedirectResponse(f"{frontend_url}/signin?error=unverified_email")
+    if users_collection is None:
+        return RedirectResponse(f"{frontend_url}/signin?error=db_unavailable")
         
     user = users_collection.find_one({"email": email})
     now = datetime.utcnow()
@@ -178,6 +206,12 @@ async def google_callback(request: Request):
             "email": email,
             "hashed_password": None,
             "name": name,
+            "phone": None,
+            "organization": None,
+            "picture": picture,
+            "role": "researcher",
+            "is_active": True,
+            "email_verified": True,
             "provider": "google",
             "providers": ["google"],
             "google_id": google_id,
@@ -190,23 +224,27 @@ async def google_callback(request: Request):
         user_doc["_id"] = result.inserted_id
         user = user_doc
     else:
-        update_fields = {"last_login": now}
+        if not user.get("is_active", True):
+            return RedirectResponse(f"{frontend_url}/signin?error=account_disabled")
+        update_fields = {"last_login": now, "email_verified": True}
         
-        providers = user.get("providers", [user.get("provider", "email")])
+        providers = list(user.get("providers") or [user.get("provider", "email")])
         if "google" not in providers:
             providers.append("google")
             update_fields["providers"] = providers
             
         if not user.get("google_id"):
             update_fields["google_id"] = google_id
+        if not user.get("name") and name:
+            update_fields["name"] = name
+        if not user.get("picture") and picture:
+            update_fields["picture"] = picture
             
         users_collection.update_one(
             {"_id": user["_id"]},
             {"$set": update_fields}
         )
-        user["last_login"] = now
-        user["providers"] = update_fields.get("providers", providers)
-        user["google_id"] = update_fields.get("google_id", google_id)
+        user.update(update_fields)
 
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
@@ -253,6 +291,9 @@ async def github_callback(request: Request):
 
     if not email:
         return RedirectResponse(f"{frontend_url}/signin?error=unverified_email")
+    email = email.strip().lower()
+    if users_collection is None:
+        return RedirectResponse(f"{frontend_url}/signin?error=db_unavailable")
         
     user = users_collection.find_one({"email": email})
     now = datetime.utcnow()
@@ -262,6 +303,12 @@ async def github_callback(request: Request):
             "email": email,
             "hashed_password": None,
             "name": name,
+            "phone": None,
+            "organization": None,
+            "picture": user_info.get("avatar_url"),
+            "role": "researcher",
+            "is_active": True,
+            "email_verified": True,
             "provider": "github",
             "providers": ["github"],
             "github_id": github_id,
@@ -274,23 +321,27 @@ async def github_callback(request: Request):
         user_doc["_id"] = result.inserted_id
         user = user_doc
     else:
-        update_fields = {"last_login": now}
+        if not user.get("is_active", True):
+            return RedirectResponse(f"{frontend_url}/signin?error=account_disabled")
+        update_fields = {"last_login": now, "email_verified": True}
         
-        providers = user.get("providers", [user.get("provider", "email")])
+        providers = list(user.get("providers") or [user.get("provider", "email")])
         if "github" not in providers:
             providers.append("github")
             update_fields["providers"] = providers
             
         if not user.get("github_id"):
             update_fields["github_id"] = github_id
+        if not user.get("name") and name:
+            update_fields["name"] = name
+        if not user.get("picture") and user_info.get("avatar_url"):
+            update_fields["picture"] = user_info.get("avatar_url")
             
         users_collection.update_one(
             {"_id": user["_id"]},
             {"$set": update_fields}
         )
-        user["last_login"] = now
-        user["providers"] = update_fields.get("providers", providers)
-        user["github_id"] = update_fields.get("github_id", github_id)
+        user.update(update_fields)
 
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(

@@ -19,6 +19,10 @@ try:
     # Keep existing accounts readable while new workflow results use the new database.
     account_db = client[os.getenv("MONGO_ACCOUNT_DB_NAME", "IndianMaterialsAI")]
     users_collection = account_db["users"]
+    try:
+        users_collection.create_index("email", unique=True)
+    except Exception as idx_err:
+        log.warning(f"[Database] Could not create unique index on users.email: {idx_err}")
     predictions_collection = db["material_predictions"]
     literature_collection = db["literature_papers"]
 
