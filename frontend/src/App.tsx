@@ -8,6 +8,7 @@ import SignInPage from "./pages/public/SignInPage";
 
 import { AuthProvider } from "./contexts/AuthProvider";
 import ProtectedRoute from "./components/ProtectedRoute";
+import NewYearPopup from "./components/NewYearPopup";
 
 const DashboardPage = lazy(() => import("./pages/dashboard/DashboardPage"));
 const MaterialsSearchPage = lazy(() => import("./pages/materials/MaterialsSearchPage"));
@@ -27,6 +28,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <NewYearPopup />
         <Suspense fallback={<div role="status">Loading page…</div>}>
           <Routes>
           {/* Public Shell Routes */}
