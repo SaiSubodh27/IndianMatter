@@ -13,6 +13,8 @@ Full pipeline orchestration:
 
 from __future__ import annotations
 import logging
+import hashlib
+import os
 import time
 from typing import Optional
 
@@ -352,6 +354,12 @@ def run_pipeline(
             "ordered_output": ordered_output,
             "n_configs": n_configs,
             "polymorph_policy": polymorph_policy,
+            "model_config": hashlib.sha256(repr(tuple(
+                (k, os.getenv(k, "")) for k in (
+                    "CHGNET_ENABLED", "CHGNET_DEVICE", "CHGNET_VERSION", "OPTIMADE_ENABLED",
+                    "OPTIMADE_BASE_URLS", "OPTIMADE_DISCOVER_IDS", "DIFFCSP_REPO_DIR", "DIFFCSP_MODEL_PATH",
+                    "DIFFCSP_PYTHON", "MACE_DEVICE", "MACE_MODEL", "CRYSTALLM_CHECKPOINT_PATH")
+            )).encode()).hexdigest(),
             "mace_model_path": str(mace_model_path) if mace_model_path else None,
             **({"seed": seed} if seed is not None else {}),
         },
@@ -595,6 +603,7 @@ def run_pipeline(
                 result.is_ordered = bool(generated.is_ordered)
             except Exception as err:
                 return rejected(err)
+        evidence_bundle.update(result.evidence)
         result.evidence = dict(evidence_bundle)
         if result.cif_string:
             result.evidence["selected"] = artifact_info(result.cif_string, result.source)
@@ -834,11 +843,25 @@ def run_pipeline(
     # compare the average structure against disordered (COD) references.
     vca_cif_string = None if doped_structure.is_ordered else checked_cif(doped_structure, expected_doped_comp, require_ordered=False)
     enumerated_configs = None
-    if ordered_output and not doped_structure.is_ordered and doping_spec.co_dopants:
-        return rejected("Joint ordered co-dopant search is unavailable. Request the average structure or resolve a single substitution.")
     if ordered_output and not doped_structure.is_ordered and doped_validation.is_valid:
         if doping_spec.co_dopants:
-            trace.skipped("S9_candidate_search", "Co-doping requires the existing ordering path.")
+            try:
+                from .joint_search import joint_candidates
+                candidates, info = joint_candidates(doped_structure, doping_spec, seed=int(seed or 0))
+                candidates = [st for st in candidates if st.is_ordered and
+                    st.composition.element_composition.fractional_composition.almost_equals(
+                        expected_doped_comp.element_composition.fractional_composition, rtol=0, atol=1e-6)]
+                if not candidates:
+                    raise ValueError("no composition-preserving joint candidate")
+                doped_structure = candidates[0]
+                doped_representation = info["method"]
+                evidence_bundle["search"] = info
+                if n_configs and n_configs > 1:
+                    enumerated_configs = [{"rank": i+1, "cif_string": checked_cif(st, expected_doped_comp)}
+                                          for i, st in enumerate(candidates[:int(n_configs)])]
+                trace.record("S9_joint_search", "ok", data=info)
+            except Exception as exc:
+                return rejected(f"Joint ordering unavailable: {exc}")
         else:
             _search_start = time.perf_counter()
             try:
@@ -872,70 +895,8 @@ def run_pipeline(
                 trace.record("S9_candidate_search", "warn",
                              ms=(time.perf_counter() - _search_start) * 1000,
                              message=f"Candidate search unavailable ({type(err).__name__}: {err}); using existing ordering.")
-    if not doped_structure.is_ordered and ordered_output and not doping_spec.co_dopants:
-        return rejected("Exact ordering unavailable. Review the recorded search limits or explicitly request an average CIF.")
     if not doped_structure.is_ordered and ordered_output:
-        _t_order = time.perf_counter()
-        try:
-            from pymatgen.transformations.advanced_transformations import OrderDisorderedStructureTransformation
-            if len(doped_structure) <= 200:  # supercell atom cap (P5)
-                transformer = OrderDisorderedStructureTransformation()
-                ordered_s = None
-                if n_configs and n_configs > 1:
-                    # n_configs (validation Mode C): ask pymatgen for up to K
-                    # configurations ranked by Ewald energy instead of a single
-                    # one; the lowest-energy configuration stays the output and
-                    # all K are returned for ensemble comparisons.
-                    try:
-                        ranked = transformer.apply_transformation(
-                            doped_structure, return_ranked_list=int(n_configs))
-                        pairs = []
-                        for entry in ranked or []:
-                            st = entry.get("structure") if isinstance(entry, dict) else entry
-                            if st is None:
-                                continue
-                            energy = entry.get("energy") if isinstance(entry, dict) else None
-                            pairs.append((st, energy))
-                        if pairs:
-                            ordered_s = pairs[0][0]
-                            enumerated_configs = [
-                                {"rank": i + 1, "ewald_energy": e,
-                                 "cif_string": structure_to_cif(st)}
-                                for i, (st, e) in enumerate(pairs)
-                            ]
-                    except Exception as rank_err:
-                        trace.record("S9_ordering", "warn",
-                                     message=(f"ranked enumeration unavailable "
-                                              f"({type(rank_err).__name__}: {rank_err}); "
-                                              f"falling back to a single ordered config"),
-                                     ms=(time.perf_counter() - _t_order) * 1000)
-                        enumerated_configs = None
-                if ordered_s is None:
-                    ordered_s = transformer.apply_transformation(doped_structure)
-                doped_structure = ordered_s
-                doped_representation = "ordered"
-                if enumerated_configs:
-                    trace.record(
-                        "S9_ordering", "ok",
-                        ms=(time.perf_counter() - _t_order) * 1000,
-                        message=(f"disordered output ordered via Ewald enum ({len(ordered_s)} atoms); "
-                                 f"{len(enumerated_configs)} config(s) enumerated (K={int(n_configs)})"),
-                        data={"n_configs_enumerated": len(enumerated_configs)},
-                    )
-                else:
-                    trace.record(
-                        "S9_ordering", "ok",
-                        ms=(time.perf_counter() - _t_order) * 1000,
-                        message=f"disordered output ordered via Ewald enum ({len(ordered_s)} atoms)",
-                    )
-            else:
-                x_real_note = "ordered-output cap (200 atoms) reached; returning the VCA average"
-                trace.record("S9_ordering", "warn", code=ErrorCode.E914,
-                             message=x_real_note, ms=(time.perf_counter() - _t_order) * 1000)
-        except Exception as order_err:
-            x_real_note = f"ordering failed ({order_err}); returning the VCA average"
-            trace.record("S9_ordering", "warn", code=ErrorCode.E914,
-                         message=x_real_note, ms=(time.perf_counter() - _t_order) * 1000)
+        return rejected("Exact ordering unavailable. Review search limits or request an average CIF.")
 
     if not doped_validation.is_valid:
         return _result(
@@ -962,9 +923,24 @@ def run_pipeline(
                        normalization_trace=normalization_trace, recognition_result=recognition, is_reliable=False)
     trace.record("S9_ordered_gate", "ok", data={"ordered": bool(doped_structure.is_ordered)})
     _t = time.perf_counter()
+    from .chgnet_relax import relax_chgnet
+    chgnet_result = relax_chgnet(doped_structure)
+    evidence_bundle["chgnet"] = chgnet_result
+    trace.record("S10_chgnet", "ok" if chgnet_result["status"] == "converged" else "warn",
+                 data={k:v for k,v in chgnet_result.items() if k != "cif"})
     relax_result = relax_with_mace(doped_structure, mace_model_path)
+    relaxation_model = "MACE"
+    if (not relax_result.converged or getattr(relax_result, "relaxation_skipped", False)) and chgnet_result["status"] == "converged":
+        from .relax import RelaxResult, determine_final_space_group
+        recovered = Structure.from_str(chgnet_result["cif"], fmt="cif")
+        relax_result = RelaxResult(structure=recovered, energy=chgnet_result["energy_eV"],
+            converged=True, max_force=chgnet_result["max_force_eV_A"],
+            final_space_group=determine_final_space_group(recovered),
+            notes="Independent CHGNet relaxation converged after MACE was unavailable.")
+        relaxation_model = "CHGNet"
+        trace.record("S10_relaxation_fallback", "ok", message="Using converged CHGNet structure.")
 
-    evidence_bundle["relaxation"] = {"method": "MACE", "converged": bool(relax_result.converged),
+    evidence_bundle["relaxation"] = {"method": relaxation_model, "converged": bool(relax_result.converged),
                                       "skipped": bool(getattr(relax_result, "relaxation_skipped", False))}
     if not relax_result.converged:
         trace.record("S10_model_availability", "warn", message=getattr(relax_result, "notes", "Relaxation unavailable")[:300],
@@ -1003,7 +979,7 @@ def run_pipeline(
         rel_status = "UNKNOWN (disordered solid solution preserved)"
         is_rel = False
     else:
-        notes_str = f"doped structure validated and relaxed successfully (energy={relax_result.energy:.4f} eV)"
+        notes_str = f"doped structure validated and relaxed with {relaxation_model} (energy={relax_result.energy:.4f} eV)"
         rel_status = "CONVERGED" if relax_result.converged else "ACTIVE / UNCONVERGED"
         is_rel = relax_result.converged
     if x_real_note:

@@ -1,0 +1,4 @@
+# Optional native CHGNet runtime. Install a platform-appropriate PyTorch first.
+# CPU or CUDA PyTorch must match the deployment environment.
+chgnet==0.1.4
+ase==3.29.0

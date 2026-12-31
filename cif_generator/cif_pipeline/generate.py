@@ -334,7 +334,10 @@ def generate_with_feedback_loop(
     temperature = 0.7 if temperature is None else temperature  # P11: explicit knob overrides default
     diagnostics_history: List[GenerationDiagnostics] = []
 
+    diffcsp_attempted = False
+    diffcsp_status = None
     for iteration in range(1, max_iterations + 1):
+        used_diffcsp = False
         raw_cifs = _call_crystallm(
             formula, samples_per_iteration, temperature, target_space_group,
             top_k=10 if top_k is None else top_k,
@@ -342,6 +345,15 @@ def generate_with_feedback_loop(
         )
 
         valid_structures, failures = filter_candidates(raw_cifs, compound_type)
+        if not valid_structures and not diffcsp_attempted:
+            from .diffcsp import generate_diffcsp
+            diffcsp_attempted = True
+            alternatives, diffcsp_status = generate_diffcsp(formula, min(samples_per_iteration, 16))
+            if alternatives:
+                used_diffcsp = True
+                raw_cifs = alternatives
+                valid_structures, failures = filter_candidates(raw_cifs, compound_type)
+
 
         diag = GenerationDiagnostics(
             iteration=iteration,
@@ -364,7 +376,26 @@ def generate_with_feedback_loop(
             continue
 
         relax_results = batch_relax(valid_structures, mace_model_path)
-        converged = [r for r in relax_results if r.converged]
+        converged = [r for r in relax_results if r.converged and not r.relaxation_skipped]
+        fallback_comparisons = {}
+        relaxation_model = "MACE"
+        if not converged:
+            from .chgnet_relax import relax_chgnet
+            from .relax import RelaxResult, determine_final_space_group
+            from pymatgen.core import Structure
+            # Limit expensive fallback work and never mix energies across potentials.
+            for idx, st in enumerate(valid_structures[:3]):
+                comparison = relax_chgnet(st)
+                fallback_comparisons[idx] = comparison
+                if comparison.get("status") == "converged":
+                    recovered = Structure.from_str(comparison["cif"], fmt="cif")
+                    relax_results[idx] = RelaxResult(structure=recovered, energy=comparison["energy_eV"],
+                        converged=True, max_force=comparison["max_force_eV_A"],
+                        final_space_group=determine_final_space_group(recovered),
+                        notes="CHGNet fallback")
+                    converged.append(relax_results[idx])
+            if converged:
+                relaxation_model = "CHGNet"
         diag.n_relax_nonconverged = len(relax_results) - len(converged)
 
         if not converged:
@@ -437,7 +468,13 @@ def generate_with_feedback_loop(
         log.info(f"[iter {iteration}] {diag.notes}")
 
         alt_groups = sorted(g for g in distinct_groups if g and g != best.final_space_group)
+        from .chgnet_relax import relax_chgnet
+        initial = next(st for st, rr in zip(valid_structures, relax_results) if rr is best)
+        selected_index = next(i for i, rr in enumerate(relax_results) if rr is best)
+        comparison = fallback_comparisons.get(selected_index) or relax_chgnet(initial)
         return PipelineResult(
+            evidence={"chgnet": comparison, "relaxation_model": relaxation_model, "alternative_generator": diffcsp_status,
+                      "generator": "DiffCSP" if used_diffcsp else "CrystaLLM"},
             cif_string=best.structure.to(fmt="cif"),
             source="generated_undoped",
             notes=(

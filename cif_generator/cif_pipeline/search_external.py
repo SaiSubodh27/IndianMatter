@@ -668,6 +668,19 @@ def search_external_databases(
             coverage.append(outcome)
         all_matches.extend(hits)
 
+    from .optimade import providers, search_provider, discover_providers
+    discovered, discovery_outcomes = discover_providers()
+    if coverage is not None:
+        coverage.extend(discovery_outcomes)
+    for base in dict.fromkeys((*providers(), *discovered)):
+        try:
+            hits, outcome = search_provider(base, search_key)
+            all_matches.extend(hits)
+        except (ValueError, TypeError) as exc:
+            outcome = {"provider": base, "status": "UNAVAILABLE", "error": type(exc).__name__}
+        if coverage is not None:
+            coverage.append(outcome)
+
     if is_doped and doping_spec is not None:
         # For doped compounds, filter hits by tolerance-based composition match
         # rather than trusting exact formula string equality.
