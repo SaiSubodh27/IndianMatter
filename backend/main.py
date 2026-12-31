@@ -3,7 +3,7 @@ import os
 import sys
 import secrets
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pymongo.errors import ConnectionFailure
 from fastapi.middleware.cors import CORSMiddleware
@@ -47,6 +47,9 @@ from routes import (
     literature_routes,
 )
 from model_service import load_models
+from auth import get_current_user
+from routes.workflow_routes import router as workflow_router, recover_interrupted_jobs
+from routes.inference_adapter import router as adapter_router
 
 # CIF Generator pipeline (integrated from the CIF-generator project).
 # Exposes POST /cif/api/generate, /cif/api/doped-cif, /cif/api/parse-formula, ...
@@ -62,6 +65,7 @@ except Exception as _cif_import_error:  # keep main API up even if heavy ML deps
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    recover_interrupted_jobs()
     print("[startup] Loading global ML models...")
     load_models()
     
@@ -79,7 +83,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Indian Materials AI Backend",
     description="Authentication, User Management, and Property Prediction Platform",
-    lifespan=lifespan
+    lifespan=lifespan,
+    docs_url=None if os.getenv("PRODUCTION") == "1" else "/docs",
+    redoc_url=None if os.getenv("PRODUCTION") == "1" else "/redoc",
+    openapi_url=None if os.getenv("PRODUCTION") == "1" else "/openapi.json",
 )
 
 
@@ -92,7 +99,7 @@ async def database_offline(_request: Request, _error: ConnectionFailure):
 # CORS Middleware Setup
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], 
+    allow_origins=[v.strip() for v in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if v.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -106,6 +113,8 @@ app.add_middleware(
 )
 
 # Core & Authentication Routes
+app.include_router(adapter_router)
+app.include_router(workflow_router, prefix="/api/workflows", tags=["Workflows"])
 app.include_router(auth_routes.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(user_routes.router, prefix="/api/users", tags=["Users"])
 
@@ -124,11 +133,32 @@ app.include_router(literature_routes.router, prefix="/api/literature", tags=["Li
 # ---------------------------------------------------------
 # CALCULATIONS ROUTER
 # ---------------------------------------------------------
-app.include_router(calculator_router)
-app.include_router(transport_router.router, prefix="/api/calculations")
+app.include_router(calculator_router, dependencies=[Depends(get_current_user)])
+app.include_router(transport_router.router, prefix="/api/calculations", dependencies=[Depends(get_current_user)])
+
+@app.middleware("http")
+async def protect_cif_inference(request: Request, call_next):
+    if request.method == "POST" and request.url.path in {
+        "/cif/api/generate", "/cif/api/doped-cif", "/cif/api/batch-process",
+        "/cif/api/resolve-disambiguation",
+    }:
+        header = request.headers.get("authorization", "")
+        if not header.lower().startswith("bearer "):
+            return JSONResponse(status_code=401, content={"detail": "Sign in required."})
+        try:
+            await get_current_user(header[7:])
+        except HTTPException as error:
+            return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
+    return await call_next(request)
+
 
 # Mount the integrated CIF generator app (UI at /cif/, API at /cif/api/...)
 if _CIF_APP_AVAILABLE:
+    if os.getenv("PRODUCTION") == "1":
+        cif_generator_app.router.routes[:] = [
+            route for route in cif_generator_app.router.routes
+            if getattr(route, "path", "") not in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json")
+        ]
     app.mount("/cif", cif_generator_app)
 
 

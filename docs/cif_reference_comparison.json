@@ -1,0 +1,182 @@
+[
+  {
+    "formula": "NaCl",
+    "material_id": "mp-1120767",
+    "roundtrip_match": true,
+    "reference_sg": 194,
+    "reference_ehull_eV_atom": 0.05877064000000054,
+    "reported_ehull_eV_atom": 0.0588,
+    "absolute_ehull_error_eV_atom": 2.9359999999457875e-05
+  },
+  {
+    "formula": "MgO",
+    "material_id": "mp-1065577",
+    "roundtrip_match": true,
+    "reference_sg": 194,
+    "reference_ehull_eV_atom": 0.06344360499999979,
+    "reported_ehull_eV_atom": 0.118,
+    "absolute_ehull_error_eV_atom": 0.0545563950000002
+  },
+  {
+    "formula": "LiF",
+    "material_id": "mp-1138",
+    "roundtrip_match": true,
+    "reference_sg": 225,
+    "reference_ehull_eV_atom": 0.0,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.0
+  },
+  {
+    "formula": "KBr",
+    "material_id": "mp-23251",
+    "roundtrip_match": true,
+    "reference_sg": 225,
+    "reference_ehull_eV_atom": 0.0,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.0
+  },
+  {
+    "formula": "PbS",
+    "material_id": "mp-1012435",
+    "roundtrip_match": true,
+    "reference_sg": 186,
+    "reference_ehull_eV_atom": 0.05894613250000447,
+    "reported_ehull_eV_atom": 0.0589,
+    "absolute_ehull_error_eV_atom": 4.6132500004465726e-05
+  },
+  {
+    "formula": "CaF2",
+    "material_id": "mp-10464",
+    "roundtrip_match": true,
+    "reference_sg": 62,
+    "reference_ehull_eV_atom": 0.03464170166666669,
+    "reported_ehull_eV_atom": 0.0346,
+    "absolute_ehull_error_eV_atom": 4.170166666669223e-05
+  },
+  {
+    "formula": "CeO2",
+    "material_id": "mp-20194",
+    "roundtrip_match": true,
+    "reference_sg": 225,
+    "reference_ehull_eV_atom": 0.0,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.0
+  },
+  {
+    "formula": "Li2O",
+    "material_id": "mp-1960",
+    "roundtrip_match": true,
+    "reference_sg": 225,
+    "reference_ehull_eV_atom": 0.0,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.0
+  },
+  {
+    "formula": "Li2S",
+    "material_id": "mp-1125",
+    "roundtrip_match": true,
+    "reference_sg": 62,
+    "reference_ehull_eV_atom": 0.061509288333333245,
+    "reported_ehull_eV_atom": 0.0615,
+    "absolute_ehull_error_eV_atom": 9.28833333324608e-06
+  },
+  {
+    "formula": "BaF2",
+    "material_id": "mp-1029",
+    "roundtrip_match": true,
+    "reference_sg": 225,
+    "reference_ehull_eV_atom": 0.0,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.0
+  },
+  {
+    "formula": "ZnS",
+    "material_id": "mp-10281",
+    "roundtrip_match": true,
+    "reference_sg": 186,
+    "reference_ehull_eV_atom": 0.0011312769642852771,
+    "reported_ehull_eV_atom": 0.0011,
+    "absolute_ehull_error_eV_atom": 3.1276964285277065e-05
+  },
+  {
+    "formula": "ZnO",
+    "material_id": "mp-1093993",
+    "roundtrip_match": true,
+    "reference_sg": 136,
+    "reference_ehull_eV_atom": 0.03289969250000091,
+    "reported_ehull_eV_atom": 0.0329,
+    "absolute_ehull_error_eV_atom": 3.0749999908874504e-07
+  },
+  {
+    "formula": "GaN",
+    "material_id": "mp-804",
+    "roundtrip_match": true,
+    "reference_sg": 186,
+    "reference_ehull_eV_atom": 0.0,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.0
+  },
+  {
+    "formula": "GaAs",
+    "material_id": "mp-2534",
+    "roundtrip_match": true,
+    "reference_sg": 216,
+    "reference_ehull_eV_atom": 0.0,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.0
+  },
+  {
+    "formula": "AlN",
+    "material_id": "mp-1700",
+    "roundtrip_match": true,
+    "reference_sg": 216,
+    "reference_ehull_eV_atom": 0.020749162499999585,
+    "reported_ehull_eV_atom": 0.0207,
+    "absolute_ehull_error_eV_atom": 4.91624999995853e-05
+  },
+  {
+    "formula": "SrTiO3",
+    "material_id": "mp-4651",
+    "roundtrip_match": true,
+    "reference_sg": 140,
+    "reference_ehull_eV_atom": 0.0,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.0
+  },
+  {
+    "formula": "BaTiO3",
+    "material_id": "mp-2998",
+    "roundtrip_match": true,
+    "reference_sg": 221,
+    "reference_ehull_eV_atom": 0.007466672000001395,
+    "reported_ehull_eV_atom": 0.0075,
+    "absolute_ehull_error_eV_atom": 3.332799999860442e-05
+  },
+  {
+    "formula": "CaTiO3",
+    "material_id": "mp-1205364",
+    "roundtrip_match": true,
+    "reference_sg": 63,
+    "reference_ehull_eV_atom": 0.011449592499999994,
+    "reported_ehull_eV_atom": 0.0,
+    "absolute_ehull_error_eV_atom": 0.011449592499999994
+  },
+  {
+    "formula": "CsPbBr3",
+    "material_id": "mp-1014168",
+    "roundtrip_match": true,
+    "reference_sg": 140,
+    "reference_ehull_eV_atom": 0.007483645000001982,
+    "reported_ehull_eV_atom": 0.0075,
+    "absolute_ehull_error_eV_atom": 1.6354999998018094e-05
+  },
+  {
+    "formula": "FeBiO3",
+    "material_id": "mp-1069079",
+    "roundtrip_match": true,
+    "reference_sg": 99,
+    "reference_ehull_eV_atom": 0.026811494000001268,
+    "reported_ehull_eV_atom": 0.0336,
+    "absolute_ehull_error_eV_atom": 0.00678850599999873
+  }
+]

@@ -137,7 +137,7 @@ def health_check() -> Dict[str, Any]:
         "mace_model": get_mace_model(),
         "mace_device": get_mace_device(),
         "has_mp_api_key": bool(get_mp_api_key()),
-        "crystallm_checkpoint": ckpt or None,
+        "crystallm_checkpoint": None if os.getenv("PRODUCTION") == "1" else (ckpt or None),
         "crystallm_ready": ckpt_ready,
     }
 

@@ -1,3 +1,5 @@
+import { getAccessToken } from "../../lib/session";
+import { workflow, type Job } from "../../lib/workflows";
 import StructureViewer from "../../components/StructureViewer";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -17,14 +19,13 @@ import {
   FileCheck,
 } from "lucide-react";
 import {
-  predictFromCifFile,
   DirectPredictionResponse,
   PropertyResult,
   lookupMaterialInDatabase,
   MaterialLookupResponse,
 } from "../../lib/materialsPredictionApi";
 import { API_BASE_URL } from "../../lib/api";
-import { useLocation } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 
 // ---------------------------------------------------------------------------
 // Property catalogue — one entry per supported property key.
@@ -405,6 +406,8 @@ function useCifText(file: File | null) {
 // ---------------------------------------------------------------------------
 
 export default function PropertyPredictionPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const jobId = searchParams.get("job");
   const [viewMode, setViewMode] = useState<"predict" | "results">("predict");
   const [materialName, setMaterialName] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -581,10 +584,10 @@ export default function PropertyPredictionPage() {
       setLoadingStage(
         `Evaluating physical properties across AI models for ${lookup.formula || lookup.material_id || activeFile.name}...`
       );
-      // bypassCache = true forces recalculation and saves freshly to MongoDB
-      const res = await predictFromCifFile(activeFile, selectedKeys, 298.15, true);
-      setResult(res);
-      setViewMode("results");
+      const job = await workflow<Job>("/prediction", {
+        filename: activeFile.name, cif: await activeFile.text(), properties: selectedKeys, temperature: 298.15,
+      });
+      setSearchParams({ job: job.id });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Execution of AI models failed.");
     } finally {
@@ -635,7 +638,7 @@ export default function PropertyPredictionPage() {
     try {
       const res = await fetch(`${API_BASE_URL}/cif/api/generate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + getAccessToken() },
         body: JSON.stringify({ formula: targetFormula.trim() }),
       });
 
@@ -685,23 +688,13 @@ export default function PropertyPredictionPage() {
     setLoading(true);
 
     try {
-      let activeFile: File;
-
-      if (!hasFile && hasName) {
-        // Step 1: Synthesize CIF from formula via CIF Generator
-        activeFile = await generateCifFromFormula(materialName.trim());
-      } else {
-        // CIF file is directly provided
-        activeFile = file!;
-      }
-
-      // Step 2: Run property prediction with the CIF file
-      setLoadingStage(
-        `Evaluating physical properties across AI models for ${materialName.trim() || activeFile.name}...`
-      );
-      const res = await predictFromCifFile(activeFile, selectedKeys);
-      setResult(res);
-      setViewMode("results");
+      const job = await workflow<Job>("/prediction", {
+        filename: file?.name || "structure.cif",
+        cif: file ? await file.text() : "",
+        formula: hasFile ? "" : materialName.trim(),
+        properties: selectedKeys, temperature: 298.15,
+      });
+      setSearchParams({ job: job.id });
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -713,6 +706,40 @@ export default function PropertyPredictionPage() {
       setLoadingStage("");
     }
   };
+
+  useEffect(() => {
+    if (!jobId) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const job = await workflow<Job>("/generation/" + encodeURIComponent(jobId));
+        if (cancelled) return;
+        if (job.status === "queued" || job.status === "running") {
+          setLoading(true);
+          setLoadingStage("Model job is running on the server. You can leave this page.");
+          timer = window.setTimeout(poll, 1500);
+          return;
+        }
+        setLoading(false);
+        setLoadingStage("");
+        if (job.status === "failed" || !job.result?.properties || !job.result.material_metadata) {
+          setError(job.error || "Prediction failed.");
+          return;
+        }
+        const res = job.result as DirectPredictionResponse;
+        setResult(res);
+        setSelectedKeys(Object.keys(res.properties));
+        setMaterialName(res.material_metadata.formula);
+        if (job.result.cif_string) setFile(new File([job.result.cif_string], job.formula, { type: "chemical/x-cif" }));
+        setViewMode("results");
+      } catch (e) {
+        if (!cancelled) { setLoading(false); setError(e instanceof Error ? e.message : "Could not load job."); }
+      }
+    };
+    void poll();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [jobId]);
 
   // Pre-generate CIF standalone action
   const handlePreGenerateCif = async () => {
@@ -737,7 +764,7 @@ export default function PropertyPredictionPage() {
           : selectedKeys}
         materialName={materialName}
         cifSource={cifSource}
-        onBack={() => setViewMode("predict")}
+        onBack={() => { setSearchParams({}); setViewMode("predict"); }}
       />
     );
   }
@@ -1100,6 +1127,13 @@ function DedicatedResultsPage({
 }) {
   const { material_metadata } = result;
   const [copiedCif, setCopiedCif] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const savePrediction = async () => {
+    try {
+      await workflow("/saved", { formula: material_metadata.formula || materialName || "Structure", result });
+      setSaveMessage("Saved to your results.");
+    } catch (e) { setSaveMessage(e instanceof Error ? e.message : "Save failed."); }
+  };
 
   const selectedProps = selectedKeys
     .map((k) => PROPERTY_MAP[k])
@@ -1140,6 +1174,8 @@ function DedicatedResultsPage({
         </button>
 
         <div className="flex items-center gap-3">
+          <button type="button" onClick={() => void savePrediction()} className="rounded-lg border px-3 py-2 text-xs">Save result</button>
+          {saveMessage && <span role="status" className="text-xs">{saveMessage}</span>}
           {result?.cached_from_db && (
             <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
               ⚡ Loaded from MongoDB Cache

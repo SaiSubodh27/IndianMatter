@@ -12,7 +12,6 @@ import {
   Settings,
   HelpCircle,
   ShieldCheck,
-  Menu,
   X,
 } from "lucide-react";
 
@@ -57,15 +56,6 @@ export default function Sidebar({
 
   return (
     <>
-      <button
-        type="button"
-        className="sidebar-mobile-trigger"
-        onClick={() => setMobileOpen(true)}
-        aria-label="Open navigation"
-        aria-expanded={mobileOpen}
-      >
-        <Menu size={20} />
-      </button>
       {mobileOpen && (
         <button
           type="button"

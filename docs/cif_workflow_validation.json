@@ -1,0 +1,3362 @@
+[
+  {
+    "file": "cif_validation\\02_reference_mp\\U01\\cif\\mp-1120767.cif",
+    "formula": "NaCl",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 12,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 284.0823192969799,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 2.0496840899950213,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 50.22,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 26.11,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 66.76,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.019912,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0588,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 3.16607e-07,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.5660756992248424,
+          "logA": 5.000000878519985,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 3.166067809104203e-07,
+          "base_conductivity_s_cm": 2.6998581161479097e-05,
+          "corrected_conductivity_s_cm": 3.166067809104203e-07,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.566076,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.5660756992248424,
+          "logA": 5.000000878519985,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 3.166067809104203e-07,
+          "base_conductivity_s_cm": 2.6998581161479097e-05,
+          "corrected_conductivity_s_cm": 3.166067809104203e-07,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 0.6136,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 10.24
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U02\\cif\\mp-1065577.cif",
+    "formula": "MgO",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 4,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 43.979701660837684,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 3.0435418305247537,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 74.57,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 38.78,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 99.15,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.01341,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.118,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 2.92707e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.5648476576041126,
+          "logA": 5.0000008770122495,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 2.9270664769447922e-06,
+          "base_conductivity_s_cm": 2.8320384161827366e-05,
+          "corrected_conductivity_s_cm": 2.9270664769447922e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.564848,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.5648476576041126,
+          "logA": 5.0000008770122495,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 2.9270664769447922e-06,
+          "base_conductivity_s_cm": 2.8320384161827366e-05,
+          "corrected_conductivity_s_cm": 2.9270664769447922e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 0.8019,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 4.03
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U03\\cif\\mp-1138.cif",
+    "formula": "LiF",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 2,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 17.022151182750694,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 2.530431787124335,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 62.0,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 32.24,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 82.43,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.016129,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 4.15811e-07,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.6271016733472508,
+          "logA": 5.000000868688959,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 4.15810913732999e-07,
+          "base_conductivity_s_cm": 2.5106631463613268e-06,
+          "corrected_conductivity_s_cm": 4.15810913732999e-07,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.627102,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.6271016733472508,
+          "logA": 5.000000868688959,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 4.15810913732999e-07,
+          "base_conductivity_s_cm": 2.5106631463613268e-06,
+          "corrected_conductivity_s_cm": 4.15810913732999e-07,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 0.6388,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 2.29
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U04\\cif\\mp-23251.cif",
+    "formula": "KBr",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 2,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 71.51789681749395,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 2.7630562031992207,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 67.69,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 35.2,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 90.0,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.014773,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 8.26136e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.6624752158744192,
+          "logA": 5.000000874615138,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 8.261363822684549e-06,
+          "base_conductivity_s_cm": 6.336534704578574e-07,
+          "corrected_conductivity_s_cm": 8.261363822684549e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.662475,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.6624752158744192,
+          "logA": 5.000000874615138,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 8.261363822684549e-06,
+          "base_conductivity_s_cm": 6.336534704578574e-07,
+          "corrected_conductivity_s_cm": 8.261363822684549e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 0.886,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 2.04
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U05\\cif\\mp-1012435.cif",
+    "formula": "PbS",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 4,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 110.89990491444598,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 7.165179819255005,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 175.55,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 91.29,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 233.41,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.005696,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0589,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 1.3451e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.940088130647162,
+          "logA": 5.000000876021088,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.3450997682636272e-06,
+          "base_conductivity_s_cm": 1.2859445157201904e-11,
+          "corrected_conductivity_s_cm": 1.3450997682636272e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.940088,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.940088130647162,
+          "logA": 5.000000876021088,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.3450997682636272e-06,
+          "base_conductivity_s_cm": 1.2859445157201904e-11,
+          "corrected_conductivity_s_cm": 1.3450997682636272e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 2.2024,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 2.12
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U06\\cif\\mp-10464.cif",
+    "formula": "CaF2",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 12,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 147.72961075341038,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 3.5103664232073335,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 86.0,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 44.72,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 114.34,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.011628,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0346,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 4.07462e-10,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.7943657396174425,
+          "logA": 5.000000877151325,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 4.074618599187991e-10,
+          "base_conductivity_s_cm": 3.736289354386557e-09,
+          "corrected_conductivity_s_cm": 4.074618599187991e-10,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.794366,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.7943657396174425,
+          "logA": 5.000000877151325,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 4.074618599187991e-10,
+          "base_conductivity_s_cm": 3.736289354386557e-09,
+          "corrected_conductivity_s_cm": 4.074618599187991e-10,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 0.9424,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 3.0
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U07\\cif\\mp-20194.cif",
+    "formula": "CeO2",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 3,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 40.85964152117792,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 6.99475910945566,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 171.37,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 89.11,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 227.84,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.005835,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 2.74488e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.0134534564871167,
+          "logA": 5.0000008738522235,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 2.7448772916253205e-06,
+          "base_conductivity_s_cm": 7.397611618088975e-13,
+          "corrected_conductivity_s_cm": 2.7448772916253205e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 1.01345,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.0134534564871167,
+          "logA": 5.0000008738522235,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 2.7448772916253205e-06,
+          "base_conductivity_s_cm": 7.397611618088975e-13,
+          "corrected_conductivity_s_cm": 2.7448772916253205e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.9097,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 2.22
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U08\\cif\\mp-1960.cif",
+    "formula": "Li2O",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 3,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 25.196348773971614,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 1.9693024802579266,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 48.25,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 25.09,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 64.15,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.020725,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 4.55971e-05,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.41909314815846643,
+          "logA": 5.000000907278997,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 4.559705773989694e-05,
+          "base_conductivity_s_cm": 0.008238731602159259,
+          "corrected_conductivity_s_cm": 4.559705773989694e-05,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.419093,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.41909314815846643,
+          "logA": 5.000000907278997,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 4.559705773989694e-05,
+          "base_conductivity_s_cm": 0.008238731602159259,
+          "corrected_conductivity_s_cm": 4.559705773989694e-05,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 0.4961,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 2.48
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U09\\cif\\mp-1125.cif",
+    "formula": "Li2S",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 12,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 170.8923316814056,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 1.7858446391124732,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 43.75,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 22.75,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 58.17,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.022857,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0615,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 6.49982e-08,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.27820726042582994,
+          "logA": 5.0000009112723784,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 6.499822732758462e-08,
+          "base_conductivity_s_cm": 1.9830095311638762,
+          "corrected_conductivity_s_cm": 6.499822732758462e-08,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.278207,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.27820726042582994,
+          "logA": 5.0000009112723784,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 6.499822732758462e-08,
+          "base_conductivity_s_cm": 1.9830095311638762,
+          "corrected_conductivity_s_cm": 6.499822732758462e-08,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 0.4912,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 1.89
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U10\\cif\\mp-1029.cif",
+    "formula": "BaF2",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 3,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 60.32690242573043,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 4.825907158044196,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 118.23,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 61.48,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 157.19,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.008458,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 5.04586e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.8945424923133902,
+          "logA": 5.000000876974447,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 5.045856078548014e-06,
+          "base_conductivity_s_cm": 7.570121975810206e-11,
+          "corrected_conductivity_s_cm": 5.045856078548014e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.894542,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.8945424923133902,
+          "logA": 5.000000876974447,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 5.045856078548014e-06,
+          "base_conductivity_s_cm": 7.570121975810206e-11,
+          "corrected_conductivity_s_cm": 5.045856078548014e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.4059,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 1.83
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U11\\cif\\mp-10281.cif",
+    "formula": "ZnS",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 8,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 156.4592138101498,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 4.138059530333852,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 1.65,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 101.38,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 52.72,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 134.79,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.009864,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0011,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 1.37304e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.731400824143529,
+          "logA": 5.000000881138864,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.3730426593366114e-06,
+          "base_conductivity_s_cm": 4.332792425748632e-08,
+          "corrected_conductivity_s_cm": 1.3730426593366114e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.731401,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.731400824143529,
+          "logA": 5.000000881138864,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.3730426593366114e-06,
+          "base_conductivity_s_cm": 4.332792425748632e-08,
+          "corrected_conductivity_s_cm": 1.3730426593366114e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.2,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 7.93
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U12\\cif\\mp-1093993.cif",
+    "formula": "ZnO",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 8,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 99.20889048362783,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 5.450391717084088,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 1.65,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 133.53,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 69.44,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 177.54,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.007489,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0329,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 6.76879e-07,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.8225430475350273,
+          "logA": 5.000000876210717,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 6.768793903321715e-07,
+          "base_conductivity_s_cm": 1.2478012296637447e-09,
+          "corrected_conductivity_s_cm": 6.768793903321715e-07,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.822543,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.8225430475350273,
+          "logA": 5.000000876210717,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 6.768793903321715e-07,
+          "base_conductivity_s_cm": 1.2478012296637447e-09,
+          "corrected_conductivity_s_cm": 6.768793903321715e-07,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.465,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 2.71
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U13\\cif\\mp-804.cif",
+    "formula": "GaN",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 4,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 45.728323633043765,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 6.080976822797051,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 148.98,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 77.47,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 198.08,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.006712,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 5.06117e-07,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.7647509402335301,
+          "logA": 5.000000880934475,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 5.061174586739909e-07,
+          "base_conductivity_s_cm": 1.1831348144746526e-08,
+          "corrected_conductivity_s_cm": 5.061174586739909e-07,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.764751,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.7647509402335301,
+          "logA": 5.000000880934475,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 5.061174586739909e-07,
+          "base_conductivity_s_cm": 1.1831348144746526e-08,
+          "corrected_conductivity_s_cm": 5.061174586739909e-07,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.6124,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 5.39
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U14\\cif\\mp-2534.cif",
+    "formula": "GaAs",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 2,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 47.53185942486422,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 5.053200365283035,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 123.8,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 64.38,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 164.61,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.008078,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 2.33981e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.8329095051134562,
+          "logA": 5.000000877307311,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 2.3398132981987946e-06,
+          "base_conductivity_s_cm": 8.335199644621185e-10,
+          "corrected_conductivity_s_cm": 2.3398132981987946e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.83291,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.8329095051134562,
+          "logA": 5.000000877307311,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 2.3398132981987946e-06,
+          "base_conductivity_s_cm": 8.335199644621185e-10,
+          "corrected_conductivity_s_cm": 2.3398132981987946e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.5138,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 2.38
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U15\\cif\\mp-1700.cif",
+    "formula": "AlN",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 2,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 20.834546742126193,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 3.266813163921459,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 80.04,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 41.62,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 106.42,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.012494,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0207,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 1.32895e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.5397544610764046,
+          "logA": 5.000000883995967,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.328948677058664e-06,
+          "base_conductivity_s_cm": 7.520764091418658e-05,
+          "corrected_conductivity_s_cm": 1.328948677058664e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 0.539754,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 0.5397544610764046,
+          "logA": 5.000000883995967,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.328948677058664e-06,
+          "base_conductivity_s_cm": 7.520764091418658e-05,
+          "corrected_conductivity_s_cm": 1.328948677058664e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 0.853,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 1.96
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U16\\cif\\mp-4651.cif",
+    "formula": "SrTiO3",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 10,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 119.62507796991582,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 5.093987788166359,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 1.65,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 124.8,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 64.9,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 165.94,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.008013,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 1.03443e-05,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.1495805646130763,
+          "logA": 5.000000874327018,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.0344253969985058e-05,
+          "base_conductivity_s_cm": 3.698853324772476e-15,
+          "corrected_conductivity_s_cm": 1.0344253969985058e-05,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 1.14958,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.1495805646130763,
+          "logA": 5.000000874327018,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.0344253969985058e-05,
+          "base_conductivity_s_cm": 3.698853324772476e-15,
+          "corrected_conductivity_s_cm": 1.0344253969985058e-05,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.361,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 2.56
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U17\\cif\\mp-2998.cif",
+    "formula": "BaTiO3",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 10,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 128.73883338241427,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 6.015663626796563,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 1.65,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 147.38,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 76.64,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 195.95,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.006785,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0075,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 2.49665e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.240298914118621,
+          "logA": 5.000000875189878,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 2.4966539280401916e-06,
+          "base_conductivity_s_cm": 1.0829529617629139e-16,
+          "corrected_conductivity_s_cm": 2.4966539280401916e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 1.2403,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.240298914118621,
+          "logA": 5.000000875189878,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 2.4966539280401916e-06,
+          "base_conductivity_s_cm": 1.0829529617629139e-16,
+          "corrected_conductivity_s_cm": 2.4966539280401916e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.627,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 3.36
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U18\\cif\\mp-1205364.cif",
+    "formula": "CaTiO3",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 20,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 225.02899196101575,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 4.012620645665293,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 1.65,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 98.31,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 51.12,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 130.7,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.010172,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": true,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 1.69851e-09,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.0293329763004064,
+          "logA": 5.000000876134819,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.698514546664299e-09,
+          "base_conductivity_s_cm": 3.9872373043806934e-13,
+          "corrected_conductivity_s_cm": 1.698514546664299e-09,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 1.02933,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.0293329763004064,
+          "logA": 5.000000876134819,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 1.698514546664299e-09,
+          "base_conductivity_s_cm": 3.9872373043806934e-13,
+          "corrected_conductivity_s_cm": 1.698514546664299e-09,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.0612,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 3.95
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U19\\cif\\mp-1014168.cif",
+    "formula": "CsPbBr3",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 10,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 406.14133542622545,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 4.741253587060628,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 3.82,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 116.16,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 60.4,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 154.43,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.008609,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0075,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 5.70063e-06,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.0137787733024175,
+          "logA": 5.000000877498508,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 5.700630054065916e-06,
+          "base_conductivity_s_cm": 7.304534387047716e-13,
+          "corrected_conductivity_s_cm": 5.700630054065916e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 1.01378,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.0137787733024175,
+          "logA": 5.000000877498508,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 5.700630054065916e-06,
+          "base_conductivity_s_cm": 7.304534387047716e-13,
+          "corrected_conductivity_s_cm": 5.700630054065916e-06,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 1.553,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 3.37
+  },
+  {
+    "file": "cif_validation\\02_reference_mp\\U20\\cif\\mp-1069079.cif",
+    "formula": "FeBiO3",
+    "S1": "ok",
+    "S2": {
+      "success": true,
+      "method": "direct"
+    },
+    "S3": {
+      "is_doped": false
+    },
+    "roundtrip_match": true,
+    "properties": {
+      "num_sites": {
+        "property_key": "num_sites",
+        "value": 10,
+        "unit": "",
+        "status": "calculated"
+      },
+      "volume": {
+        "property_key": "volume",
+        "value": 137.34875633385425,
+        "unit": "\u00c5\u00b3",
+        "status": "calculated"
+      },
+      "density": {
+        "property_key": "density",
+        "value": 7.564040961791584,
+        "unit": "g/cm\u00b3",
+        "status": "calculated"
+      },
+      "formation_energy": {
+        "property_key": "formation_energy",
+        "value": null,
+        "unit": "eV/atom",
+        "status": "unavailable",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Model did not provide this property."
+        ]
+      },
+      "band_gap": {
+        "property_key": "band_gap",
+        "value": 1.65,
+        "unit": "eV",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "bulk_modulus": {
+        "property_key": "bulk_modulus",
+        "value": 185.32,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "shear_modulus": {
+        "property_key": "shear_modulus",
+        "value": 96.37,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "youngs_modulus": {
+        "property_key": "youngs_modulus",
+        "value": 246.4,
+        "unit": "GPa",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "poisson_ratio": {
+        "property_key": "poisson_ratio",
+        "value": 0.2784,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "compressibility": {
+        "property_key": "compressibility",
+        "value": 0.005396,
+        "unit": "GPa\u207b\u00b9",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ehull": {
+        "property_key": "ehull",
+        "value": 0.0336,
+        "unit": "eV/atom",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "is_stable": {
+        "property_key": "is_stable",
+        "value": false,
+        "unit": "",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      },
+      "ionic_conductivity": {
+        "property_key": "ionic_conductivity",
+        "value": 4.0653e-09,
+        "unit": "S/cm",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.0729404245749534,
+          "logA": 5.000000874893521,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 4.065297975708914e-09,
+          "base_conductivity_s_cm": 7.30388001913028e-14,
+          "corrected_conductivity_s_cm": 4.065297975708914e-09,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "activation_energy": {
+        "property_key": "activation_energy",
+        "value": 1.07294,
+        "unit": "eV",
+        "status": "calculated",
+        "source_model": "IonCast-v5/v6",
+        "raw_details": {
+          "activation_energy_ev": 1.0729404245749534,
+          "logA": 5.000000874893521,
+          "temperature_k": 298.15,
+          "conductivity_s_cm": 4.065297975708914e-09,
+          "base_conductivity_s_cm": 7.30388001913028e-14,
+          "corrected_conductivity_s_cm": 4.065297975708914e-09,
+          "corrector_applied": true,
+          "reliability_status": "OK"
+        }
+      },
+      "fracture_toughness": {
+        "property_key": "fracture_toughness",
+        "value": 2.0681,
+        "unit": "MPa\u00b7m^0.5",
+        "status": "estimated",
+        "source_model": "Composition and density heuristics (CrystalFormer unavailable)",
+        "warnings": [
+          "Heuristic estimate; native checkpoint inference was unavailable."
+        ]
+      }
+    },
+    "seconds": 1613.9
+  }
+]

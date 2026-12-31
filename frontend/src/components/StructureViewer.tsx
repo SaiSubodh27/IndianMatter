@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../lib/api";
 import { useEffect, useRef, useState } from "react";
 import { Layers } from "lucide-react";
 
@@ -10,8 +11,27 @@ export default function StructureViewer({ cifText }: { cifText: string | null })
     "idle",
   );
 
+  const [periodic, setPeriodic] = useState(true);
+  const [viewCif, setViewCif] = useState<string | null>(null);
+  const [expandError, setExpandError] = useState("");
+
   useEffect(() => {
-    if (!cifText || !containerRef.current) {
+    const controller = new AbortController();
+    setViewCif(null);
+    setExpandError("");
+    if (!cifText) return () => controller.abort();
+    if (!periodic) { setViewCif(cifText); return () => controller.abort(); }
+    const form = new FormData();
+    form.append("file", new Blob([cifText], { type: "chemical/x-cif" }), "structure.cif");
+    void fetch(API_BASE_URL + "/api/cif/expand", { method: "POST", body: form, signal: controller.signal })
+      .then(async r => { if (!r.ok) throw new Error("Periodic expansion unavailable. Showing the unit cell."); return r.json(); })
+      .then(data => setViewCif(data.cif))
+      .catch(e => { if (!controller.signal.aborted) { setExpandError(e.message); setViewCif(cifText); } });
+    return () => controller.abort();
+  }, [cifText, periodic]);
+
+  useEffect(() => {
+    if (!viewCif || !containerRef.current) {
       setStatus("idle");
       return;
     }
@@ -29,7 +49,7 @@ export default function StructureViewer({ cifText }: { cifText: string | null })
         });
         viewerRef.current = viewer;
 
-        viewer.addModel(cifText, "cif");
+        viewer.addModel(viewCif, "cif");
         viewer.setStyle(
           {},
           { sphere: { scale: 0.28 }, stick: { radius: 0.1 } },
@@ -58,7 +78,7 @@ export default function StructureViewer({ cifText }: { cifText: string | null })
         viewerRef.current = null;
       }
     };
-  }, [cifText]);
+  }, [viewCif]);
 
   if (!cifText) {
     return (
@@ -73,6 +93,8 @@ export default function StructureViewer({ cifText }: { cifText: string | null })
 
   return (
     <div className="w-full h-full relative min-h-[400px]">
+      <button type="button" onClick={() => setPeriodic(!periodic)} className="absolute top-2 left-2 z-10 bg-white border rounded-lg px-2 py-1 text-xs">{periodic ? "View unit cell" : "View 2 × 2 × 2 crystal"}</button>
+      {expandError && <p role="status" className="absolute bottom-2 left-2 right-2 z-10 bg-white text-xs">{expandError}</p>}
       <div ref={containerRef} className="w-full h-full absolute inset-0" />
       {status === "loading" && (
         <div className="absolute inset-0 flex items-center justify-center text-xs text-[#6C737E] bg-white/70">

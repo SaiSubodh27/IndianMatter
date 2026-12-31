@@ -242,19 +242,15 @@ async def github_callback(request: Request):
     user_info = resp.json()
     github_id = str(user_info.get("id"))
     name = user_info.get("name") or user_info.get("login")
-    email = user_info.get("email")
-    
-    # If email is not in the primary profile response, fetch it from the emails API
-    if not email:
-        email_resp = await oauth.github.get('user/emails', token=token)
-        if email_resp.status_code == 200:
-            emails = email_resp.json()
-            primary_email = next((e for e in emails if e.get("primary") and e.get("verified")), None)
-            if not primary_email:
-                primary_email = next((e for e in emails if e.get("verified")), None)
-            if primary_email:
-                email = primary_email.get("email")
-                
+    # GitHub profile email can be public without being verified. Always use the verified email endpoint.
+    email = None
+    email_resp = await oauth.github.get('user/emails', token=token)
+    if email_resp.status_code == 200:
+        emails = email_resp.json()
+        primary_email = next((e for e in emails if e.get("primary") and e.get("verified")), None)
+        if primary_email:
+            email = primary_email.get("email")
+
     if not email:
         return RedirectResponse(f"{frontend_url}/signin?error=unverified_email")
         

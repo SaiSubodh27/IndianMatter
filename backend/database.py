@@ -10,10 +10,13 @@ MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017/")
 
 try:
     client = MongoClient(MONGO_URL, serverSelectionTimeoutMS=2000)
-    db = client["IndianMaterialsAI"]
+    DB_NAME = os.getenv("MONGO_DB_NAME", "IndianMatter")
+    db = client[DB_NAME]
 
     # Platform & User Management
-    users_collection = db["users"]
+    # Keep existing accounts readable while new workflow results use the new database.
+    account_db = client[os.getenv("MONGO_ACCOUNT_DB_NAME", "IndianMaterialsAI")]
+    users_collection = account_db["users"]
     predictions_collection = db["material_predictions"]
     literature_collection = db["literature_papers"]
 
@@ -29,7 +32,7 @@ try:
     obliex_collection = db["obliex_dataset"]
 
     MONGO_AVAILABLE = True
-    print("[Database] Connected to MongoDB -> IndianMaterialsAI database successfully!")
+    print("[Database] MongoDB client initialized.")
 except Exception as e:
     print(f"[Database] Warning: MongoDB connection failed: {e}")
     client = None
@@ -87,7 +90,7 @@ def get_materials_database_stats() -> Dict[str, Any]:
 
     return {
         "status": "connected",
-        "database": "IndianMaterialsAI",
+        "database": DB_NAME,
         "collections": {
             "materials_catalog_total": db["materials_catalog"].count_documents({}) if "materials_catalog" in db.list_collection_names() else 0,
             "materials_project": db["materials_project"].count_documents({}) if "materials_project" in db.list_collection_names() else 0,

@@ -51,3 +51,21 @@ async def parse_uploaded_cif(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="The CIF must be UTF-8 text.") from error
     except Exception as error:
         raise HTTPException(status_code=422, detail=f"CIF parsing failed: {error}") from error
+
+@router.post("/expand")
+async def expand_structure(file: UploadFile = File(...)):
+    """Return a finite periodic supercell for visualization."""
+    data = await file.read(5_000_001)
+    if len(data) > 5_000_000:
+        raise HTTPException(413, "CIF exceeds 5 MB.")
+    try:
+        from pymatgen.core import Structure
+        structure = Structure.from_str(data.decode("utf-8"), fmt="cif")
+        if len(structure) * 8 > 4000:
+            raise HTTPException(413, "Supercell exceeds 4,000 sites.")
+        structure.make_supercell([2, 2, 2])
+        return {"cif": structure.to(fmt="cif"), "sites": len(structure)}
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(422, "Could not expand this CIF.") from error

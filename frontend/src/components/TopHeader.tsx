@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Bell, ChevronDown, LogOut, Settings, Bookmark, Menu } from "lucide-react";
+import WorkflowNotifications from "./WorkflowNotifications";
+import { ChevronDown, LogOut, Settings, Bookmark, Menu } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 interface TopHeaderProps {
@@ -73,17 +74,7 @@ export default function TopHeader({ onToggleMobileMenu }: TopHeaderProps) {
 
       {/* ── Right Controls ── */}
       <div className="flex items-center gap-3">
-        {/* Notification bell */}
-        <button
-          aria-label="Notifications"
-          className="relative w-8 h-8 rounded-full flex items-center justify-center text-im-textLight hover:text-im-text hover:bg-im-surfaceAlt transition-colors"
-        >
-          <Bell size={16} />
-          <span
-            aria-hidden="true"
-            className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#D47E30]"
-          />
-        </button>
+        <WorkflowNotifications />
 
         {/* User dropdown */}
         <div className="relative" onMouseDown={(e) => e.stopPropagation()}>

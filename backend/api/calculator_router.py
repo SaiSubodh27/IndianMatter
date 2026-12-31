@@ -25,7 +25,7 @@ try:
         delete_prediction_record,
         get_database_overview
     )
-    MATERIALS_DB_ENABLED = True
+    MATERIALS_DB_ENABLED = os.getenv("ENABLE_SHARED_PREDICTION_CACHE", "false").lower() == "true"
     print("[Calculator Router] Connected to MongoDB materials_db_service.")
 except Exception as _db_err:
     print(f"[Calculator Router] Warning: materials_db_service not loaded: {_db_err}")
@@ -228,12 +228,16 @@ async def predict_properties(
         
         canonical_keys = {key: CRYSTALFORMER_ALIASES.get(key, key) for key in requested_keys}
         cf_result = None
+        cf_error = "CrystalFormer is unavailable or its checkpoint is not configured."
         if any(k in CRYSTALFORMER_FIELDS for k in canonical_keys.values()):
             if CRYSTALFORMER_LOADED and crystalformer_service:
                 try:
-                    cf_result = crystalformer_service.predict(structure, temperature_k=temperature)
+                    cf_result = crystalformer_service.predict(structure, temperature_k=temperature,
+                        compute_ehull=any(k in {"ehull", "ehull_meV_per_atom", "is_stable", "stability_status"}
+                                          for k in canonical_keys.values()))
                 except Exception as cf_err:
-                    print(f"CrystalFormer prediction failed: {cf_err}")
+                    cf_error = "CrystalFormer inference failed: " + str(cf_err)[:300]
+                    print(cf_error)
 
         ionic_result = None
         for key in requested_keys:
@@ -257,10 +261,18 @@ async def predict_properties(
                         "unit": unit,
                         "status": status,
                         "source_model": source,
+                        "warnings": ([cf_error] if not cf_result else ["Model did not provide this property."] if value is None else ["Heuristic estimate. " + str(cf_result.get("fallback_reason") or "Native inference unavailable.")] if status == "estimated" else []),
                     }
 
                 elif key in ["ionic_conductivity", "ionic_conductivity_activation_energy", "activation_energy_eV", "activation_energy"]:
                     is_cond = key == "ionic_conductivity"
+                    if "Li" not in {el.symbol for el in structure.composition.elements}:
+                        calculated_properties[key] = {
+                            "property_key": key, "value": None,
+                            "unit": "S/cm" if is_cond else "eV", "status": "unavailable",
+                            "warnings": ["IonCast uses lithium-specific structural features. No lithium is present in this CIF."],
+                        }
+                        continue
                     if IONIC_LOADED:
                         if ionic_result is None:
                             ionic_result = calculate_ionic_transport_for_structure(structure, temperature_k=temperature)

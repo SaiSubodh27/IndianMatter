@@ -20,7 +20,8 @@ import {
   Sliders,
   Cpu,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { workflow, type Job, type GenerationResult, type Step } from "../../lib/workflows";
 import { API_BASE_URL } from "../../lib/api";
 
 // ── Preset 10-Material Test Bench (From Git CIF Generator) ──
@@ -109,6 +110,8 @@ interface CoDopantEntry {
 
 export default function CIFGenerationPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const jobId = searchParams.get("job");
 
   // Core inputs
   const [formula, setFormula] = useState("Fe2O3");
@@ -146,7 +149,7 @@ export default function CIFGenerationPage() {
   const [generated, setGenerated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [elapsedTime, setElapsedTime] = useState<number | null>(null);
-  const [traceSteps, setTraceSteps] = useState<Array<{ step: string; status: string; ms?: number; code?: string | null; message?: string }>>([]);
+  const [traceSteps, setTraceSteps] = useState<Step[]>([]);
   const [resultRepresentation, setResultRepresentation] = useState<string | null>(null);
   const [resultIsOrdered, setResultIsOrdered] = useState<boolean | null>(null);
   const [liveSeconds, setLiveSeconds] = useState("0.00");
@@ -401,45 +404,58 @@ export default function CIFGenerationPage() {
         co_dopants: payloadCoDopants,
       };
 
-      const res = await fetch(`${API_BASE_URL}/cif/api/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      clearInterval(timerRef.current);
-      const totalSec = ((performance.now() - startTimeRef.current) / 1000).toFixed(2);
-      setLiveSeconds(totalSec);
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Pipeline server error (HTTP ${res.status})`);
-      }
-
-      const data = await res.json();
-      setTraceSteps(Array.isArray(data.trace) ? data.trace : []);
-      if (!data.success || !data.cif_string) {
-        throw new Error(
-          data.notes || "Pipeline was unable to generate a valid CIF structure for this composition."
-        );
-      }
-
-      setCifString(data.cif_string);
-      setResultSpaceGroup(data.final_space_group || "");
-      setResultRetrievedFrom(data.retrieved_from || "CrystaLLM & Relaxation Pipeline");
-      setElapsedTime(data.total_elapsed_seconds ?? parseFloat(totalSec));
-      setLatticeMetrics(parseLatticeFromCIF(data.cif_string));
-      setResultRepresentation(data.representation || null);
-      setResultIsOrdered(typeof data.is_ordered === "boolean" ? data.is_ordered : null);
-      setGenerated(true);
+      const job = await workflow<Job>("/generation", payload);
+      setSearchParams({ job: job.id });
     } catch (err) {
       clearInterval(timerRef.current);
       setError(err instanceof Error ? err.message : `Backend unreachable at ${API_BASE_URL}. Ensure FastAPI is running.`);
       setGenerated(false);
     } finally {
+      clearInterval(timerRef.current);
       setGenerating(false);
     }
   };
+
+  // Server jobs continue across navigation and can be reopened by URL.
+  useEffect(() => {
+    if (!jobId) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const job = await workflow<Job>("/generation/" + encodeURIComponent(jobId));
+        if (cancelled) return;
+        setTraceSteps(job.steps || []);
+        setLiveSeconds(Math.max(0, (Date.now() - Date.parse(job.created_at)) / 1000).toFixed(2));
+        setGenerating(job.status === "queued" || job.status === "running");
+        if (job.status === "queued" || job.status === "running") {
+          timer = window.setTimeout(poll, 1500);
+          return;
+        }
+        const data: GenerationResult | undefined = job.result;
+        if (job.status === "failed" || !data?.cif_string) {
+          setError(job.error || data?.notes || "No valid CIF was produced.");
+          setGenerated(false);
+          return;
+        }
+        setError(null);
+        setCifString(data.cif_string);
+        setResultSpaceGroup(data.final_space_group || "");
+        setResultRetrievedFrom(data.retrieved_from || "CIF pipeline");
+        setElapsedTime(data.total_elapsed_seconds ?? null);
+        setLatticeMetrics(parseLatticeFromCIF(data.cif_string));
+        setResultRepresentation(data.representation || null);
+        setResultIsOrdered(typeof data.is_ordered === "boolean" ? data.is_ordered : null);
+        setGenerated(true);
+      } catch (err) {
+        if (cancelled) return;
+        setGenerating(false);
+        setError(err instanceof Error ? err.message : "Could not load the job.");
+      }
+    };
+    void poll();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [jobId]);
 
   const handleCopy = () => {
     if (!cifString) return;
@@ -1025,6 +1041,18 @@ export default function CIFGenerationPage() {
                       </div>
                       {s.message && (
                         <div className="text-[11px] text-[#6C737E] mt-0.5 break-words">{s.message}</div>
+                      )}
+                      {s.data && Object.keys(s.data).length > 0 && (
+                        <details className="text-xs mt-1"><summary>Step details</summary>
+                          <pre className="overflow-x-auto whitespace-pre-wrap">{JSON.stringify(s.data, null, 2)}</pre>
+                        </details>
+                      )}
+                      {s.status === "fail" && (
+                        <p className="text-xs text-red-700 mt-1">
+                          {s.code === "E101" || s.code === "E201" ? "Check the formula and element symbols." :
+                           s.code === "E911" || s.code === "E912" ? "Provide a valid host formula and substitution site." :
+                           "Review the step message and adjust the input before resubmitting."}
+                        </p>
                       )}
                     </div>
                   </div>

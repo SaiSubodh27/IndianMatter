@@ -86,28 +86,28 @@ MP_OVERRIDES = {"value_pe_angle_real": 64, "value_pe_angle_wscale": 4.0}
 CHECKPOINT_CONFIGS = {
     "formation_energy": {
         "ckpt": "mp_e_form.ckpt",
-        "params": "crystalframer/default_mp.json",
+        "params": "latticeformer/default_mp.json",
         "alt_params": "latticeformer/default_mp.json",
         "target": "e_form",
         "overrides": MP_OVERRIDES,
     },
     "band_gap": {
         "ckpt": "mp_bandgap.ckpt",
-        "params": "crystalframer/default_mp.json",
+        "params": "latticeformer/default_mp.json",
         "alt_params": "latticeformer/default_mp.json",
         "target": "bandgap",
         "overrides": MP_OVERRIDES,
     },
     "bulk_modulus": {
         "ckpt": "mp_bulk_modulus.ckpt",
-        "params": "crystalframer/default_mp.json",
+        "params": "latticeformer/default_mp.json",
         "alt_params": "latticeformer/default_mp.json",
         "target": "bulk_modulus",
         "overrides": MP_OVERRIDES,
     },
     "shear_modulus": {
         "ckpt": "mp_shear_modulus.ckpt",
-        "params": "crystalframer/default_mp.json",
+        "params": "latticeformer/default_mp.json",
         "alt_params": "latticeformer/default_mp.json",
         "target": "shear_modulus",
         "overrides": MP_OVERRIDES,
@@ -213,6 +213,8 @@ class CrystalFormerService:
         params = Params(str(param_file))
         for k, v in cfg["overrides"].items():
             setattr(params, k, v)
+        if self.device == "cpu":
+            params.use_cuda_code = False
         params.pretrained_model = str(ckpt_path)
         params.targets = [cfg["target"]]
 
@@ -318,41 +320,39 @@ class CrystalFormerService:
         predictions = {}
         model_source = "CrystalFormer (Latticeformer MP Checkpoints)"
         used_fallback = False
+        fallback_reason = None
 
         try:
+            if self.device != "cuda":
+                raise RuntimeError("These checkpoints use angle projections requiring the upstream CUDA implementation. CPU inference has not been validated.")
             if self.repo_dir is None or self.weights_dir is None:
                 raise FileNotFoundError("CrystalFormer model code or checkpoints are unavailable.")
-            with _INFERENCE_LOCK, chdir(self.repo_dir), tempfile.TemporaryDirectory() as tmp_dir:
-                from dataloaders.dataset_latticeformer import RegressionDatasetMP_Latticeformer as Dataset
-                from torch_geometric.loader import DataLoader
+            with _INFERENCE_LOCK:
+                from dataloaders.dataset_latticeformer import make_data, CellFormat
+                from torch_geometric.data import Batch
                 import torch
 
-                # Each request owns its intermediate CIF data and graph features.
-                root = Path(tmp_dir)
-                tmp_name = str(root)
-                raw_dir = root / "test" / "raw"
-                raw_dir.mkdir(parents=True, exist_ok=True)
-
-                rows = [{"id": "s0", "structure": structure, "e_form": 0.0, "bandgap": 0.0,
-                         "bulk_modulus": 0.0, "shear_modulus": 0.0, "ehull": 0.0}]
-                with open(raw_dir / "raw_data.pkl", "wb") as f:
-                    pickle.dump(rows, f)
-
-                ds = Dataset(target_split="test", target_set=tmp_name)
-                batch = next(iter(DataLoader(ds, batch_size=1, shuffle=False)))
-                batch = batch.to(self.device)
-
+                graph = make_data({"id": "s0", "structure": structure}, 98, CellFormat.RAW)
+                batch = Batch.from_data_list([graph]).to(self.device)
                 for prop in ["formation_energy", "band_gap", "bulk_modulus", "shear_modulus"]:
                     m = self._load_model(prop)
                     with torch.no_grad():
                         val = m(batch)[:, 0].detach().cpu().item()
                     if prop in ("bulk_modulus", "shear_modulus"):
-                        val = float(math.exp(val))
+                        # Match the training wrapper's configured inverse transform.
+                        transform = os.getenv("CRYSTALFORMER_MODULUS_TRANSFORM", "log10")
+                        if transform == "log10":
+                            val = float(10 ** val)
+                        elif transform == "ln":
+                            val = float(math.exp(val))
+                        elif transform != "none":
+                            raise ValueError("Unknown modulus transform")
                     predictions[prop] = float(val)
 
 
         except Exception as err:
             log.warning(f"[CrystalFormer] Checkpoint inference unavailable ({err}) -> returning heuristic estimates.")
+            fallback_reason = str(err)
             fallback = self._fallback_predict(structure)
             predictions = fallback
             model_source = fallback["source"]
@@ -415,6 +415,7 @@ class CrystalFormerService:
             "volume_per_atom_A3": round(volume_per_atom, 4),
             "model_source": model_source,
             "is_fallback": used_fallback,
+            "fallback_reason": fallback_reason,
             "temperature_k": temperature_k,
             "core_properties": {
                 "formation_energy_eV_atom": round(e_form, 4) if e_form is not None else None,

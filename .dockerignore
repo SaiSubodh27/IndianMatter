@@ -27,3 +27,13 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
+
+# Never include credentials, private inputs or local model checkouts in image layers
+.env
+.env.*
+**/.env
+**/.env.*
+private_data/
+**/*api_key*
+**/*.pem
+**/*.key

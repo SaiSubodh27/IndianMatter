@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -87,6 +88,9 @@ class PipelineError(Exception):
         return f"[{self.step}] {self.code.value}: {self.message}"
 
 
+trace_listener = ContextVar("trace_listener", default=None)
+
+
 class Trace:
     """Ordered list of StepRecords for one run_pipeline() call."""
 
@@ -111,6 +115,9 @@ class Trace:
             data=data or {},
         )
         self.steps.append(rec)
+        listener = trace_listener.get()
+        if listener is not None:
+            listener(rec.to_dict())
         return rec
 
     def fail(self, step: str, code: ErrorCode, message: str, ms: float = 0.0) -> StepRecord:

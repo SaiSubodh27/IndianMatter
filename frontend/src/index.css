@@ -624,3 +624,17 @@
 
 
 
+
+/* Keep controls and scientific output usable on narrow screens. */
+@media (max-width: 767px) {
+  .main-offset { width: 100%; min-width: 0; }
+  .main-offset main > div { min-width: 0; max-width: 100%; }
+  .main-offset pre, .main-offset table { max-width: 100%; }
+  .main-offset pre { overflow-x: auto; }
+  .main-offset form input, .main-offset form select, .main-offset form textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .main-offset h1, .main-offset h2, .main-offset h3 { overflow-wrap: anywhere; }
+  .main-offset .shadow-card { min-width: 0; }
+}
