@@ -9,6 +9,12 @@ export interface MaterialRecord {
   "Bulk Modulus K (GPa)": number;
   "Shear Modulus G (GPa)": number;
   "Metal Prob.": number;
+  "Ionic Conductivity (mS/cm)"?: number;
+  "Activation Energy Ea (eV)"?: number;
+  "Migration Barrier (eV)"?: number;
+  ionic_conductivity?: number;
+  activation_energy?: number;
+  migration_barrier?: number;
 }
 
 export interface SearchParams {
@@ -104,13 +110,13 @@ export async function searchDatasetMaterials(
     throw new Error(`${params.database || 'dataset'} search failed with status ${response.status}`);
   }
 
-  let data = await response.json();
+  const data = await response.json();
   if (Array.isArray(data)) {
     return {
       total: data.length,
       page: params.page || 1,
       limit: params.limit || 100,
-      results: data.map((item: any) => ({
+      results: data.map((item) => ({
         ...item,
         mv_id: item.mv_id || item.material_id || item.auid || item.entry_id,
         Formula: item.Formula || item.formula,

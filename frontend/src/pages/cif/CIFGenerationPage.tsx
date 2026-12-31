@@ -7,7 +7,6 @@ import {
   Copy,
   Check,
   Eye,
-  Search,
   Plus,
   Trash2,
   ChevronDown,
@@ -97,8 +96,8 @@ interface ClassificationData {
   material_class?: string;
   sites?: CandidateSite[];
   sublattice_spec?: {
-    A?: Record<string, any>;
-    B?: Record<string, any>;
+    A?: Record<string, unknown>;
+    B?: Record<string, unknown>;
   };
 }
 
@@ -151,13 +150,12 @@ export default function CIFGenerationPage() {
   const [resultRepresentation, setResultRepresentation] = useState<string | null>(null);
   const [resultIsOrdered, setResultIsOrdered] = useState<boolean | null>(null);
   const [liveSeconds, setLiveSeconds] = useState("0.00");
-  const timerRef = useRef<any>(null);
+  const timerRef = useRef<number | undefined>(undefined);
   const startTimeRef = useRef<number>(0);
 
   // Results state
   const [cifString, setCifString] = useState("");
   const [resultSpaceGroup, setResultSpaceGroup] = useState("");
-  const [resultSource, setResultSource] = useState("");
   const [resultRetrievedFrom, setResultRetrievedFrom] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -174,10 +172,85 @@ export default function CIFGenerationPage() {
 
   // Debounced formula parser
   useEffect(() => {
+    const controller = new AbortController();
+    async function parseFormula(targetFormula: string) {
+      setParsing(true);
+      try {
+        const res = await fetch(`${API_BASE_URL}/cif/api/parse-formula`, {
+          signal: controller.signal,
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ formula: targetFormula }),
+        });
+
+        if (!res.ok) {
+          if (!controller.signal.aborted) setParseValid(false);
+          return;
+        }
+
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+        setParseValid(data.valid);
+
+        if (data.valid) {
+          setParsedElements(data.elements || []);
+          setChargeBalance(data.charge_balance || null);
+          setClassification(data.classification || null);
+          setCompoundClass(data.compound_class || null);
+
+          // Doping detection
+          if (data.is_doped && data.doping_spec) {
+            setIsDopedDetected(true);
+            const ds = data.doping_spec;
+            const fracDisplay = ds.dopant_fraction_pct
+              ? `${ds.dopant_fraction} (${ds.dopant_fraction_pct})`
+              : ds.dopant_fraction || "?";
+            setDetectedDopingText(
+              `Doping detected: ${ds.dopant_species || "?"} → ${ds.host_site_species || "?"} site (${fracDisplay}) in host ${ds.host_formula || "matrix"}`
+            );
+
+            // Auto-fill doping fields if user hasn't explicitly customized
+            if (ds.host_formula) setHostFormula(prev => prev || ds.host_formula);
+            if (ds.dopant_species) setDopantElement(prev => prev || ds.dopant_species);
+            if (ds.host_site_species) setHostSiteSpecies(prev => prev || ds.host_site_species);
+            if (ds.dopant_fraction != null) setDopantFraction(prev => prev || String(ds.dopant_fraction));
+          } else {
+            setIsDopedDetected(false);
+            setDetectedDopingText("");
+          }
+
+          // Case correction
+          if (data.case_corrected && data.normalized_formula) {
+            setCaseCorrection({ corrected: true, suggestion: data.normalized_formula });
+          } else if (!data.valid && data.suggestion) {
+            setCaseCorrection({ corrected: false, suggestion: data.suggestion });
+          } else {
+            setCaseCorrection(null);
+          }
+        } else {
+          setParsedElements([]);
+          setChargeBalance(data.charge_balance || null);
+          setClassification(null);
+          setIsDopedDetected(false);
+          if (data.suggestion) {
+            setCaseCorrection({ corrected: false, suggestion: data.suggestion });
+          } else {
+            setCaseCorrection(null);
+          }
+        }
+      } catch {
+        // Degrade gracefully
+        if (!controller.signal.aborted) setParseValid(false);
+      } finally {
+        if (!controller.signal.aborted) setParsing(false);
+      }
+    }
+
     const handler = setTimeout(() => {
       if (formula.trim()) {
         parseFormula(formula.trim());
       } else {
+        setParsing(false);
         setParseValid(null);
         setParsedElements([]);
         setChargeBalance(null);
@@ -187,79 +260,11 @@ export default function CIFGenerationPage() {
       }
     }, 350);
 
-    return () => clearTimeout(handler);
+    return () => {
+      controller.abort();
+      clearTimeout(handler);
+    };
   }, [formula]);
-
-  const parseFormula = async (targetFormula: string) => {
-    setParsing(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/cif/api/parse-formula`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ formula: targetFormula }),
-      });
-
-      if (!res.ok) {
-        setParseValid(false);
-        return;
-      }
-
-      const data = await res.json();
-      setParseValid(data.valid);
-
-      if (data.valid) {
-        setParsedElements(data.elements || []);
-        setChargeBalance(data.charge_balance || null);
-        setClassification(data.classification || null);
-        setCompoundClass(data.compound_class || null);
-
-        // Doping detection
-        if (data.is_doped && data.doping_spec) {
-          setIsDopedDetected(true);
-          const ds = data.doping_spec;
-          const fracDisplay = ds.dopant_fraction_pct
-            ? `${ds.dopant_fraction} (${ds.dopant_fraction_pct})`
-            : ds.dopant_fraction || "?";
-          setDetectedDopingText(
-            `Doping detected: ${ds.dopant_species || "?"} → ${ds.host_site_species || "?"} site (${fracDisplay}) in host ${ds.host_formula || "matrix"}`
-          );
-
-          // Auto-fill doping fields if user hasn't explicitly customized
-          if (!hostFormula && ds.host_formula) setHostFormula(ds.host_formula);
-          if (!dopantElement && ds.dopant_species) setDopantElement(ds.dopant_species);
-          if (!hostSiteSpecies && ds.host_site_species) setHostSiteSpecies(ds.host_site_species);
-          if (!dopantFraction && ds.dopant_fraction !== undefined) setDopantFraction(String(ds.dopant_fraction));
-        } else {
-          setIsDopedDetected(false);
-          setDetectedDopingText("");
-        }
-
-        // Case correction
-        if (data.case_corrected && data.normalized_formula) {
-          setCaseCorrection({ corrected: true, suggestion: data.normalized_formula });
-        } else if (!data.valid && data.suggestion) {
-          setCaseCorrection({ corrected: false, suggestion: data.suggestion });
-        } else {
-          setCaseCorrection(null);
-        }
-      } else {
-        setParsedElements([]);
-        setChargeBalance(data.charge_balance || null);
-        setClassification(null);
-        setIsDopedDetected(false);
-        if (data.suggestion) {
-          setCaseCorrection({ corrected: false, suggestion: data.suggestion });
-        } else {
-          setCaseCorrection(null);
-        }
-      }
-    } catch {
-      // Degrade gracefully
-      setParseValid(false);
-    } finally {
-      setParsing(false);
-    }
-  };
 
   // Preset Selection
   const selectPreset = (preset: PresetItem) => {
@@ -385,7 +390,7 @@ export default function CIFGenerationPage() {
         isDopedDetected
       );
 
-      const payload: Record<string, any> = {
+      const payload: Record<string, unknown> = {
         formula: formula.trim(),
         space_group: spaceGroup.trim() || null,
         is_doped_hint: isDopedExplicit ? true : null,
@@ -421,16 +426,15 @@ export default function CIFGenerationPage() {
 
       setCifString(data.cif_string);
       setResultSpaceGroup(data.final_space_group || "");
-      setResultSource(data.source || "Generated");
       setResultRetrievedFrom(data.retrieved_from || "CrystaLLM & Relaxation Pipeline");
       setElapsedTime(data.total_elapsed_seconds ?? parseFloat(totalSec));
       setLatticeMetrics(parseLatticeFromCIF(data.cif_string));
       setResultRepresentation(data.representation || null);
       setResultIsOrdered(typeof data.is_ordered === "boolean" ? data.is_ordered : null);
       setGenerated(true);
-    } catch (err: any) {
+    } catch (err) {
       clearInterval(timerRef.current);
-      setError(err.message || `Backend unreachable at ${API_BASE_URL}. Ensure FastAPI is running.`);
+      setError(err instanceof Error ? err.message : `Backend unreachable at ${API_BASE_URL}. Ensure FastAPI is running.`);
       setGenerated(false);
     } finally {
       setGenerating(false);

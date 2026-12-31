@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../../lib/api";
 import { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import {
@@ -14,7 +15,7 @@ import { useAuth } from "../../contexts/AuthContext";
 export default function SignInPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, signIn, signInWithGoogle } = useAuth();
+  const { isAuthenticated, signIn } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,90 +23,70 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const redirectTarget =
-    new URLSearchParams(location.search).get("redirect") || "/app";
+  const [registering, setRegistering] = useState(false);
+  const [providers, setProviders] = useState({ google: false, github: false });
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(API_BASE_URL + "/api/auth/providers", { signal: controller.signal })
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (data && !controller.signal.aborted) {
+          setProviders({ google: data.google === true, github: data.github === true });
+        }
+      })
+      .catch(() => { /* Email sign-in is still available. */ });
+    return () => controller.abort();
+  }, []);
+
+  const [callbackToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
+  const params = new URLSearchParams(location.search);
+  const requestedPath = params.get("redirect") || "/app";
+  const redirectTarget = /^\/app(?:\/|\?|$)/.test(requestedPath) ? requestedPath : "/app";
+  const oauthError = params.get("error");
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const err = params.get("error");
-    if (err) {
-      setErrorMsg(`Login failed (${err}). Please try again.`);
-      // Clean up URL
-      window.history.replaceState({}, document.title, window.location.pathname);
+    if (oauthError) setErrorMsg("Login failed. Please try again.");
+    if (!callbackToken) {
+      if (isAuthenticated) navigate(redirectTarget, { replace: true });
+      return;
     }
-  }, [location.search]);
-
-  useEffect(() => {
-    const hash = window.location.hash;
-    if (hash && hash.includes("token=")) {
-      const token = hash.replace("#token=", "");
-      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-      
-      setLoading(true);
-      fetch("http://localhost:8000/api/users/profile", {
-        headers: { "Authorization": `Bearer ${token}` }
+    window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+    let cancelled = false;
+    setLoading(true);
+    signIn(callbackToken, true)
+      .then(() => {
+        if (!cancelled) navigate(redirectTarget, { replace: true });
       })
-      .then(res => {
-        if (!res.ok) throw new Error("Failed to fetch profile");
-        return res.json();
+      .catch(() => {
+        if (!cancelled) setErrorMsg("Failed to retrieve your profile after login.");
       })
-      .then(profile => {
-        const isGoogle = profile.provider === "google" || profile.providers?.includes("google");
-        const isGithub = profile.provider === "github" || profile.providers?.includes("github");
-        const userProfile = {
-           name: profile.name || profile.email,
-           email: profile.email,
-           provider: profile.provider || "email",
-           isGoogle,
-           isGithub,
-           avatar: isGoogle ? "https://lh3.googleusercontent.com/a/default-user=s96-c" : (isGithub ? `https://avatars.githubusercontent.com/u/${profile.github_id || '0'}` : undefined)
-        };
-        localStorage.setItem("accessToken", token);
-        localStorage.setItem("userProfile", JSON.stringify(userProfile));
-        window.location.href = redirectTarget; // Force reload to update AuthContext
-      })
-      .catch(err => {
-        console.error(err);
-        setErrorMsg("Failed to retrieve user profile after login.");
-        setLoading(false);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
-    } else if (isAuthenticated) {
-      navigate(redirectTarget, { replace: true });
-    }
-  }, [isAuthenticated, redirectTarget, navigate]);
+    return () => { cancelled = true; };
+  }, [callbackToken, isAuthenticated, navigate, oauthError, redirectTarget, signIn]);
 
-  const handleEmailLogin = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleEmailLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
     setLoading(true);
     setErrorMsg("");
-
-    // Any random id or password keeps the user signed in
-    const trimmed = email.trim() || "researcher@indianmatter.org";
-    signIn({
-      email: trimmed,
-      name: trimmed.includes("@") ? trimmed.split("@")[0] : trimmed,
-      isGoogle:
-        trimmed.toLowerCase().includes("gmail.com") ||
-        trimmed.toLowerCase().includes("google.com"),
-    });
-
-    setLoading(false);
-    // Replace current history entry so the Back button goes back to before the sign in page
-    navigate(redirectTarget, { replace: true });
-  };
-
-  const handleGoogleSuccess = () => {
-    // Left empty, handled by backend redirect now
-  };
-
-  const handleGoogleQuickSignIn = () => {
-    signInWithGoogle({
-      name: "Dr. Subodh Kumar",
-      email: "subodh.matter@gmail.com",
-      isGoogle: true,
-    });
-    // Replace current history entry so the Back button goes back to before the sign in page
-    navigate(redirectTarget, { replace: true });
+    try {
+      const action = registering ? "register" : "login";
+      const response = await fetch(API_BASE_URL + "/api/auth/" + action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.access_token) {
+        throw new Error(typeof data?.detail === "string" ? data.detail : "Could not authenticate. Check your email and password.");
+      }
+      await signIn(data.access_token, rememberMe);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : "Could not reach the sign-in service.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -231,10 +212,10 @@ export default function SignInPage() {
             {/* Right Panel (Clean Sign In Form) */}
             <div className="md:w-7/12 bg-white p-8 sm:p-12 flex flex-col justify-center">
               <h2 className="text-3xl font-headline font-bold text-[#1E2227] tracking-tight">
-                Sign In
+                {registering ? "Create account" : "Sign In"}
               </h2>
               <p className="text-xs text-[#6C737E] mt-1 mb-6">
-                Welcome back! Continue your journey with IndianMatter.
+                {registering ? "Use your email to create a research account." : "Sign in to your research workspace."}
               </p>
 
               {errorMsg && (
@@ -243,59 +224,47 @@ export default function SignInPage() {
                 </div>
               )}
 
-              {/* Google OAuth & GitHub Login */}
-              <div className="space-y-3 mb-6">
-                <div className="w-full flex justify-center mb-3">
-                  <a
-                    href="http://localhost:8000/api/auth/google/login"
-                    className="flex items-center justify-center gap-2.5 py-3 w-full border border-[#E9DFD4] rounded-full hover:bg-[#FAF4EE] text-sm font-medium text-[#1E2227] transition-all active:scale-98"
-                  >
-                    <img
-                      src="https://www.svgrepo.com/show/475656/google-color.svg"
-                      alt="Google"
-                      className="w-5 h-5"
-                    />
-                    Sign in with Google
-                  </a>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={handleGoogleQuickSignIn}
-                    className="flex items-center justify-center gap-2.5 py-2.5 px-4 border border-[#E9DFD4] rounded-xl hover:bg-[#FAF4EE] text-xs font-semibold text-[#1E2227] transition-all active:scale-98"
-                  >
-                    <img
-                      src="https://www.svgrepo.com/show/475656/google-color.svg"
-                      alt="Google"
-                      className="w-4 h-4"
-                    />
-                    Quick Google Sign In
-                  </button>
-
-                  <a
-                    href="http://localhost:8000/api/auth/github/login"
-                    className="flex items-center justify-center gap-2.5 py-2.5 px-4 border border-[#E9DFD4] rounded-xl hover:bg-[#FAF4EE] text-xs font-semibold text-[#1E2227] transition-all active:scale-98"
-                  >
-                    <img
-                      src="https://www.svgrepo.com/show/512317/github-142.svg"
-                      alt="GitHub"
-                      className="w-4 h-4"
-                    />
-                    Continue with GitHub
-                  </a>
-                </div>
-              </div>
-
-              {/* Divider */}
-              <div className="relative my-3 text-center">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-[#EFE5DC]" />
-                </div>
-                <span className="relative bg-white px-3 text-[11px] text-[#9EA4AD]">
-                  or with email
-                </span>
-              </div>
+              {(providers.google || providers.github) && (
+                <>
+                  <div className="space-y-3 mb-6">
+                    {providers.google && (
+                      <a
+                        href={API_BASE_URL + "/api/auth/google/login"}
+                        className="flex items-center justify-center gap-2.5 py-3 w-full border border-[#E9DFD4] rounded-full hover:bg-[#FAF4EE] text-sm font-medium text-[#1E2227] transition-all active:scale-98"
+                      >
+                        <img
+                          src="https://www.svgrepo.com/show/475656/google-color.svg"
+                          alt="Google"
+                          className="w-5 h-5"
+                        />
+                        Sign in with Google
+                      </a>
+                    )}
+                    {providers.github && (
+                      <a
+                        href={API_BASE_URL + "/api/auth/github/login"}
+                        className="flex items-center justify-center gap-2.5 py-2.5 px-4 border border-[#E9DFD4] rounded-xl hover:bg-[#FAF4EE] text-xs font-semibold text-[#1E2227] transition-all active:scale-98"
+                      >
+                        <img
+                          src="https://www.svgrepo.com/show/512317/github-142.svg"
+                          alt="GitHub"
+                          className="w-4 h-4"
+                        />
+                        Continue with GitHub
+                      </a>
+                    )}
+                  </div>
+                  {/* Divider */}
+                  <div className="relative my-3 text-center">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-[#EFE5DC]" />
+                    </div>
+                    <span className="relative bg-white px-3 text-[11px] text-[#9EA4AD]">
+                      or with email
+                    </span>
+                  </div>
+                </>
+              )}
 
               {/* Email / Password Form */}
               <form onSubmit={handleEmailLogin} className="space-y-4">
@@ -331,6 +300,7 @@ export default function SignInPage() {
                     <input
                       type={showPassword ? "text" : "password"}
                       required
+                      autoComplete={registering ? "new-password" : "current-password"}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
@@ -356,12 +326,6 @@ export default function SignInPage() {
                     />
                     <span className="text-[#6C737E]">Remember me</span>
                   </label>
-                  <a
-                    href="#forgot"
-                    className="text-accent font-medium hover:underline"
-                  >
-                    Forgot password?
-                  </a>
                 </div>
 
                 <button
@@ -369,19 +333,24 @@ export default function SignInPage() {
                   disabled={loading}
                   className="w-full bg-accent text-white py-3 rounded-xl text-xs font-semibold hover:bg-accent-hover transition-all shadow-soft flex items-center justify-center gap-2 active:scale-98 mt-2 disabled:opacity-50"
                 >
-                  {loading ? "Authenticating..." : "Sign In"}{" "}
+                  {loading ? "Authenticating..." : registering ? "Create account" : "Sign In"}{" "}
                   <ArrowRight size={14} />
                 </button>
               </form>
 
               <p className="text-center text-xs text-[#6C737E] mt-6">
-                Don't have an account?{" "}
-                <Link
-                  to="/signin"
+                {registering ? "Already have an account?" : "Don't have an account?"}{" "}
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setRegistering(!registering);
+                    setErrorMsg("");
+                  }}
                   className="text-accent font-semibold hover:underline"
                 >
-                  Sign Up
-                </Link>
+                  {registering ? "Sign In" : "Sign Up"}
+                </button>
               </p>
             </div>
           </div>

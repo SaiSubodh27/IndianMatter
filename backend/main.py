@@ -1,8 +1,11 @@
 from pathlib import Path
 import os
 import sys
+import secrets
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from pymongo.errors import ConnectionFailure
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from dotenv import load_dotenv
@@ -65,21 +68,9 @@ async def lifespan(app: FastAPI):
     mp_key = os.getenv("MP_API_KEY")
     print(f"[startup] MP_API_KEY {'present' if mp_key else 'MISSING — MP endpoints will return 500'}")
     
-    google_id = os.getenv("GOOGLE_CLIENT_ID")
-    google_secret = os.getenv("GOOGLE_CLIENT_SECRET")
-    if not google_id or not google_secret:
-        print("\n" + "="*60)
-        print("ERROR: GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is missing or empty!")
-        print("Please fill them in the backend/.env file to enable Google Sign-In.")
-        print("="*60 + "\n")
-        
-    github_id = os.getenv("GITHUB_CLIENT_ID")
-    github_secret = os.getenv("GITHUB_CLIENT_SECRET")
-    if not github_id or not github_secret:
-        print("\n" + "="*60)
-        print("ERROR: GITHUB_CLIENT_ID or GITHUB_CLIENT_SECRET is missing or empty!")
-        print("Please fill them in the backend/.env file to enable GitHub Sign-In.")
-        print("="*60 + "\n")
+    for provider, available in auth_routes.configured_providers().items():
+        if not available:
+            print(f"[startup] {provider} sign-in disabled. Configure {provider.upper()} OAuth credentials to enable it.")
 
     yield
     print("[shutdown] Cleaning up resources...")
@@ -91,6 +82,13 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+
+@app.exception_handler(ConnectionFailure)
+async def database_offline(_request: Request, _error: ConnectionFailure):
+    # PyMongo opens connections lazily and can lose a connection after startup.
+    return JSONResponse(status_code=503, content={"detail": "Database unavailable. Please try again later."})
+
+
 # CORS Middleware Setup
 app.add_middleware(
     CORSMiddleware,
@@ -101,7 +99,7 @@ app.add_middleware(
 )
 
 # Session Middleware for OAuth state
-session_secret = os.getenv("SESSION_SECRET", "fallback-secret-change-me")
+session_secret = os.getenv("SESSION_SECRET") or secrets.token_urlsafe(48)
 app.add_middleware(
     SessionMiddleware,
     secret_key=session_secret

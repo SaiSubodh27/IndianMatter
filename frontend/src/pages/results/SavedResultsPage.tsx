@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Database,
   Download,
@@ -20,6 +20,7 @@ import {
   fetchDatabaseRecordDetail,
   deleteDatabaseRecord,
   StoredDatabaseItem,
+  DatabaseRecordDetail,
   DatabaseOverviewResponse
 } from "../../lib/materialsPredictionApi";
 
@@ -29,21 +30,24 @@ export default function SavedResultsPage() {
   const [totalRecords, setTotalRecords] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
   const [stabilityFilter, setStabilityFilter] = useState<"all" | "stable" | "metastable">("all");
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
-  const [selectedRecordData, setSelectedRecordData] = useState<Record<string, any> | null>(null);
+  const [selectedRecordData, setSelectedRecordData] = useState<DatabaseRecordDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
+  const detailRequest = useRef(0);
+
   // Load Database stats and records
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const statsRes = await fetchDatabaseOverview();
       setOverview(statsRes);
 
       const isStableParam = stabilityFilter === "stable" ? true : undefined;
-      const recRes = await fetchDatabaseRecords(searchQuery, isStableParam, 1, 50);
+      const recRes = await fetchDatabaseRecords(submittedQuery, isStableParam, 1, 50);
       setRecords(recRes.items || []);
       setTotalRecords(recRes.total || 0);
     } catch (err) {
@@ -51,27 +55,30 @@ export default function SavedResultsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [submittedQuery, stabilityFilter]);
 
   useEffect(() => {
     loadData();
-  }, [stabilityFilter]);
+  }, [loadData]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    loadData();
+    if (submittedQuery === searchQuery) loadData();
+    else setSubmittedQuery(searchQuery);
   };
 
   const handleViewDetail = async (id: string) => {
+    const request = ++detailRequest.current;
+    setSelectedRecordData(null);
     setSelectedRecordId(id);
     setDetailLoading(true);
     try {
       const detail = await fetchDatabaseRecordDetail(id);
-      setSelectedRecordData(detail);
-    } catch (err) {
+      if (request === detailRequest.current) setSelectedRecordData(detail);
+    } catch {
       alert("Failed to load record details from database.");
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   };
 
@@ -87,13 +94,13 @@ export default function SavedResultsPage() {
         setSelectedRecordId(null);
         setSelectedRecordData(null);
       }
-    } catch (err) {
+    } catch {
       alert("Failed to delete record from MongoDB.");
     }
   };
 
   const handleDownloadCif = (item: StoredDatabaseItem) => {
-    const cifContent = selectedRecordData?.cif_content;
+    const cifContent = selectedRecordId === item.id ? selectedRecordData?.cif_content : null;
     const formula = item.formula || "structure";
     const filename = item.filename || `${formula}.cif`;
 

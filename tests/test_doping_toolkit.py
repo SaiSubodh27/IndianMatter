@@ -88,6 +88,25 @@ def test_ewald_monte_carlo(mgo):
     assert abs(E - (-191.273)) < 0.01            # pymatgen Ewald units, doc 07 §6
 
 
+def test_ewald_predecorated_cell_preserves_count_and_charge(mgo, monkeypatch):
+    cell = dt.make_supercell(mgo, [4, 1, 1])
+    cell.add_oxidation_state_by_element({"Mg": 2, "O": -2})
+    cell.replace(0, "Li+")
+    original_energy = dt.ewald_energy
+    calls = []
+
+    def score(candidate):
+        calls.append(candidate.composition)
+        return original_energy(candidate)
+
+    monkeypatch.setattr(dt, "ewald_energy", score)
+    ordered, energy = dt.ewald_monte_carlo(cell, "Mg", "Li", 1, steps=30)
+    assert ordered.composition == cell.composition
+    assert all(composition == cell.composition for composition in calls)
+    assert len(calls) <= 4
+    assert energy == pytest.approx(original_energy(ordered))
+
+
 def test_order_vca_ewald_matches_mc(mgo):
     sc = dt.make_supercell(mgo, [4, 1, 1])
     sc.add_oxidation_state_by_element({"Mg": 2, "O": -2})

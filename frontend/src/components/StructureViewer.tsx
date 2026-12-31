@@ -1,46 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Layers } from "lucide-react";
 
-declare global {
-  interface Window {
-    $3Dmol?: any;
-  }
-}
-
-const THREE_DMOL_SRC =
-  "https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.4.2/3Dmol-min.js";
-
-let threeDMolLoadPromise: Promise<any> | null = null;
-
-export function loadThreeDMol(): Promise<any> {
-  if (window.$3Dmol) return Promise.resolve(window.$3Dmol);
-  if (threeDMolLoadPromise) return threeDMolLoadPromise;
-
-  threeDMolLoadPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      `script[src="${THREE_DMOL_SRC}"]`,
-    );
-    if (existing) {
-      existing.addEventListener("load", () => resolve(window.$3Dmol));
-      existing.addEventListener("error", () =>
-        reject(new Error("Failed to load 3Dmol.js")),
-      );
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = THREE_DMOL_SRC;
-    script.async = true;
-    script.onload = () => resolve(window.$3Dmol);
-    script.onerror = () => reject(new Error("Failed to load 3Dmol.js"));
-    document.body.appendChild(script);
-  });
-
-  return threeDMolLoadPromise;
-}
+import { loadThreeDMol, type CrystalViewer } from "./threeDMol";
 
 export default function StructureViewer({ cifText }: { cifText: string | null }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const viewerRef = useRef<any>(null);
+  const viewerRef = useRef<CrystalViewer | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">(
     "idle",
   );

@@ -1,22 +1,18 @@
 import os
 import math
-import joblib
 import tempfile
 import uuid
 import io
 import zipfile
 import csv
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, BackgroundTasks, Response
-from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional, Tuple
 
 # Pymatgen & Matminer
 from pymatgen.core import Structure
 from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
-from matminer.featurizers.composition import ElementProperty
 
-from model_paths import resolve_pretrained_models_dir
-from routes.transport_router import predict_conductivity_from_path
+from routes.transport_router import IONIC_MODELS, MODELS_LOADED as IONIC_LOADED
 
 # DEFINE ROUTER
 # MongoDB Materials Persistence Service
@@ -40,9 +36,6 @@ router = APIRouter(prefix="/api/calculations", tags=["Calculations"])
 # ---------------------------------------------------------
 # STARTUP: Load CrystalFormer & IonCast v5 Property Models
 # ---------------------------------------------------------
-MODELS_BASE = resolve_pretrained_models_dir("v5_base_models.pkl")
-IONCAST_MODELS_BASE = MODELS_BASE  
-
 # 1. CrystalFormer Service & Pipeline (Bulk, Shear, Formation Energy, Band Gap + Derived Properties)
 try:
     try:
@@ -58,20 +51,6 @@ except Exception as e:
     crystalformer_service = None
     CRYSTALFORMER_LOADED = False
     print(f"WARNING: CrystalFormer service not loaded: {e}")
-
-# 2. Full IonCast Models Stack (v5 Ensemble + v6 Corrector)
-try:
-    try:
-        from predict_ionic_conductivity import load_models
-    except ImportError:
-        from backend.predict_ionic_conductivity import load_models
-    IONIC_MODELS = load_models()
-    IONIC_LOADED = True
-    print(f"IonCast prediction models loaded successfully from {IONCAST_MODELS_BASE} using schema-safe bridge.")
-except Exception as e:
-    IONIC_LOADED = False
-    print(f"WARNING: IonCast models not loaded from {IONCAST_MODELS_BASE}: {e}")
-
 
 def calculate_ionic_transport_for_structure(structure: Structure, temperature_k: float = 298.15) -> dict:
     """Calculates ionic conductivity (S/cm) and activation energy (eV) via IonCast v5/v6 ensemble."""
@@ -98,15 +77,21 @@ def calculate_ionic_transport_for_structure(structure: Structure, temperature_k:
         cond = pred.get("conductivity", {})
         m_out = pred.get("model_outputs", {})
         corr = cond.get("corrected") or {}
-        cond_s_cm = corr.get("corrected_conductivity_S_per_cm", cond.get("base_conductivity_S_per_cm", 0.0))
-        ea_ev = m_out.get("Ea_eV", 0.0)
+        cond_s_cm = corr.get("corrected_conductivity_S_per_cm")
+        if cond_s_cm is None:
+            cond_s_cm = cond.get("base_conductivity_S_per_cm")
+        ea_ev = m_out.get("Ea_eV")
+        if cond_s_cm is not None and not math.isfinite(float(cond_s_cm)):
+            cond_s_cm = None
+        if ea_ev is not None and not math.isfinite(float(ea_ev)):
+            ea_ev = None
         raw_details = {
             "activation_energy_ev": ea_ev,
-            "logA": m_out.get("log10_A", 0.0),
+            "logA": m_out.get("log10_A"),
             "temperature_k": float(temperature_k),
             "conductivity_s_cm": cond_s_cm,
-            "base_conductivity_s_cm": cond.get("base_conductivity_S_per_cm", 0.0),
-            "corrected_conductivity_s_cm": corr.get("corrected_conductivity_S_per_cm", 0.0),
+            "base_conductivity_s_cm": cond.get("base_conductivity_S_per_cm"),
+            "corrected_conductivity_s_cm": corr.get("corrected_conductivity_S_per_cm"),
             "corrector_applied": bool(corr),
             "reliability_status": pred.get("reliability", {}).get("status", "OK"),
         }
@@ -130,14 +115,54 @@ def calculate_ionic_transport_for_structure(structure: Structure, temperature_k:
             os.remove(temp_path)
 
 
+# Request aliases, result fields and units are shared by available and
+# unavailable responses so model outages cannot change a property's units.
+CRYSTALFORMER_FIELDS = {
+    "bulk_modulus": ("core_properties", "bulk_modulus_GPa", "GPa"),
+    "shear_modulus": ("core_properties", "shear_modulus_GPa", "GPa"),
+    "formation_energy": ("core_properties", "formation_energy_eV_atom", "eV/atom"),
+    "ehull": ("stability", "ehull_eV_per_atom", "eV/atom"),
+    "ehull_meV_per_atom": ("stability", "ehull_meV_per_atom", "meV/atom"),
+    "is_stable": ("stability", "is_stable", ""),
+    "stability_status": ("stability", "stability_status", ""),
+    "band_gap": ("core_properties", "band_gap_eV", "eV"),
+    "electronic_state": ("auxiliary_metrics", "electronic_nature", ""),
+    "youngs_modulus": ("derived_properties", "youngs_modulus_GPa", "GPa"),
+    "fracture_toughness": ("derived_properties", "fracture_toughness_MPa_m05", "MPa·m^0.5"),
+    "electronic_conductivity": ("derived_properties", "electronic_conductivity_S_cm", "S/cm"),
+    "poisson_ratio": ("auxiliary_metrics", "poisson_ratio", ""),
+    "compressibility": ("auxiliary_metrics", "compressibility_GPa_inv", "GPa⁻¹"),
+    "pughs_ratio": ("auxiliary_metrics", "pughs_ratio", ""),
+    "elastic_anisotropy": ("auxiliary_metrics", "elastic_anisotropy", ""),
+}
+CRYSTALFORMER_ALIASES = {
+    "bulk": "bulk_modulus",
+    "bulk_modulus_vrh_GPa": "bulk_modulus",
+    "sher_modulus": "shear_modulus",
+    "shear": "shear_modulus",
+    "shear_modulus_vrh_GPa": "shear_modulus",
+    "formation_energy_per_atom": "formation_energy",
+    "formation_energy_eV_atom": "formation_energy",
+    "ehull_eV_per_atom": "ehull",
+    "energy_above_hull": "ehull",
+    "stability": "stability_status",
+    "band_gap_eV": "band_gap",
+    "youngs_modulus_GPa": "youngs_modulus",
+    "fracture_toughness_MPa_m05": "fracture_toughness",
+    "electronic_conductivity_S_cm": "electronic_conductivity",
+    "electrical_conductivity": "electronic_conductivity",
+    "poissons_ratio": "poisson_ratio",
+}
+
+
 # ---------------------------------------------------------
 # UNIFIED MULTI-PROPERTY PREDICTION ENDPOINT (Fixes Mocks)
 # ---------------------------------------------------------
 @router.post("/predict-properties")
 async def predict_properties(
     file: UploadFile = File(...),
-    properties: str = Form(default="thermal_conductivity"),
-    temperature: float = Form(298.15),
+    properties: str = Form(default="density,volume,num_sites"),
+    temperature: float = Form(298.15, gt=0, allow_inf_nan=False),
     bypass_cache: bool = Form(False)
 ):
     """
@@ -150,7 +175,10 @@ async def predict_properties(
     try:
         content = await file.read()
         cif_decoded = content.decode("utf-8", errors="replace")
-        structure = Structure.from_str(cif_decoded, fmt="cif")
+        try:
+            structure = Structure.from_str(cif_decoded, fmt="cif")
+        except (ValueError, IndexError, KeyError, TypeError) as error:
+            raise HTTPException(status_code=422, detail="Unable to parse CIF structure.") from error
         # P5 gate (E1101): disordered / partially-occupied CIFs cannot be
         # featurised by CHGNet — fail fast with an actionable 422, not a 500.
         if not structure.is_ordered:
@@ -167,14 +195,21 @@ async def predict_properties(
         lattice = structure.lattice
         formula_reduced = structure.composition.reduced_formula
 
-        # 1. Check MongoDB cache first (unless bypass_cache is requested)!
+        requested_keys = list(dict.fromkeys(k.strip() for k in properties.split(",") if k.strip()))
+        if not requested_keys:
+            raise HTTPException(status_code=400, detail="Select at least one property.")
+
+        # Cache only exact prediction requests.
         if MATERIALS_DB_ENABLED and not bypass_cache:
             cached_doc = get_cached_prediction(
                 formula=formula_reduced,
                 reduced_formula=formula_reduced,
-                cif_text=cif_decoded
+                cif_text=cif_decoded,
+                temperature_k=temperature,
+                prediction_kind="properties",
+                property_keys=requested_keys,
             )
-            if cached_doc and "full_prediction_payload" in cached_doc:
+            if cached_doc and (cached_doc.get("full_prediction_payload") or {}).get("properties"):
                 cached_res = cached_doc["full_prediction_payload"]
                 cached_res["cached_from_db"] = True
                 cached_res["db_record_id"] = str(cached_doc["_id"])
@@ -189,99 +224,56 @@ async def predict_properties(
             "num_sites": int(len(structure))
         }
 
-        requested_keys = [k.strip() for k in properties.split(",") if k.strip()]
         calculated_properties = {}
         
-        crystalformer_keys = {
-            "bulk_modulus", "bulk_modulus_vrh_GPa", "bulk",
-            "shear_modulus", "shear_modulus_vrh_GPa", "sher_modulus", "shear",
-            "formation_energy", "formation_energy_per_atom", "formation_energy_eV_atom",
-            "ehull", "ehull_eV_per_atom", "ehull_meV_per_atom", "energy_above_hull",
-            "is_stable", "stability_status", "stability",
-            "band_gap", "band_gap_eV", "electronic_state",
-            "youngs_modulus", "youngs_modulus_GPa",
-            "fracture_toughness", "fracture_toughness_MPa_m05",
-            "electronic_conductivity", "electronic_conductivity_S_cm", "electrical_conductivity",
-            "poisson_ratio", "poissons_ratio",
-            "compressibility", "elastic_anisotropy", "pughs_ratio"
-        }
+        canonical_keys = {key: CRYSTALFORMER_ALIASES.get(key, key) for key in requested_keys}
         cf_result = None
-        if any(k in crystalformer_keys for k in requested_keys):
+        if any(k in CRYSTALFORMER_FIELDS for k in canonical_keys.values()):
             if CRYSTALFORMER_LOADED and crystalformer_service:
                 try:
                     cf_result = crystalformer_service.predict(structure, temperature_k=temperature)
                 except Exception as cf_err:
                     print(f"CrystalFormer prediction failed: {cf_err}")
 
+        ionic_result = None
         for key in requested_keys:
             try:
-                if key in crystalformer_keys:
-                    if cf_result is not None and cf_result.get("status") == "success":
-                        core = cf_result.get("core_properties", {})
-                        derived = cf_result.get("derived_properties", {})
-                        aux = cf_result.get("auxiliary_metrics", {})
-                        stability = cf_result.get("stability", {})
-                        
-                        vals = {
-                            "bulk_modulus": (core.get("bulk_modulus_GPa"), "GPa"),
-                            "bulk": (core.get("bulk_modulus_GPa"), "GPa"),
-                            "bulk_modulus_vrh_GPa": (core.get("bulk_modulus_GPa"), "GPa"),
-                            "shear_modulus": (core.get("shear_modulus_GPa"), "GPa"),
-                            "sher_modulus": (core.get("shear_modulus_GPa"), "GPa"),
-                            "shear": (core.get("shear_modulus_GPa"), "GPa"),
-                            "shear_modulus_vrh_GPa": (core.get("shear_modulus_GPa"), "GPa"),
-                            "formation_energy": (core.get("formation_energy_eV_atom"), "eV/atom"),
-                            "formation_energy_per_atom": (core.get("formation_energy_eV_atom"), "eV/atom"),
-                            "formation_energy_eV_atom": (core.get("formation_energy_eV_atom"), "eV/atom"),
-                            "ehull": (stability.get("ehull_eV_per_atom"), "eV/atom"),
-                            "ehull_eV_per_atom": (stability.get("ehull_eV_per_atom"), "eV/atom"),
-                            "ehull_meV_per_atom": (stability.get("ehull_meV_per_atom"), "meV/atom"),
-                            "energy_above_hull": (stability.get("ehull_eV_per_atom"), "eV/atom"),
-                            "is_stable": (stability.get("is_stable"), ""),
-                            "stability_status": (stability.get("stability_status"), ""),
-                            "stability": (stability.get("stability_status"), ""),
-                            "band_gap": (core.get("band_gap_eV"), "eV"),
-                            "band_gap_eV": (core.get("band_gap_eV"), "eV"),
-                            "electronic_state": (aux.get("electronic_nature"), ""),
-                            "youngs_modulus": (derived.get("youngs_modulus_GPa"), "GPa"),
-                            "youngs_modulus_GPa": (derived.get("youngs_modulus_GPa"), "GPa"),
-                            "fracture_toughness": (derived.get("fracture_toughness_MPa_m05"), "MPa·m^0.5"),
-                            "fracture_toughness_MPa_m05": (derived.get("fracture_toughness_MPa_m05"), "MPa·m^0.5"),
-                            "electronic_conductivity": (derived.get("electronic_conductivity_S_cm"), "S/cm"),
-                            "electronic_conductivity_S_cm": (derived.get("electronic_conductivity_S_cm"), "S/cm"),
-                            "electrical_conductivity": (derived.get("electronic_conductivity_S_cm"), "S/cm"),
-                            "poisson_ratio": (aux.get("poisson_ratio"), ""),
-                            "poissons_ratio": (aux.get("poisson_ratio"), ""),
-                            "compressibility": (aux.get("compressibility_GPa_inv"), "GPa⁻¹"),
-                            "pughs_ratio": (aux.get("pughs_ratio"), ""),
-                            "elastic_anisotropy": (1.2, ""),
-                        }
-                        val, unit = vals.get(key, (None, ""))
-                        calculated_properties[key] = {
-                            "property_key": key,
-                            "value": round(val, 6) if isinstance(val, (int, float)) and not isinstance(val, bool) and not math.isnan(val) else val,
-                            "unit": unit,
-                            "status": "calculated" if val is not None and not (isinstance(val, float) and math.isnan(val)) else "unavailable",
-                            "source_model": cf_result.get("model_source", "CrystalFormer"),
-                        }
-                    else:
-                        unit_fallback = "eV/atom" if "formation" in key or "hull" in key else ("eV" if "band" in key else "GPa")
-                        calculated_properties[key] = {"property_key": key, "value": None, "unit": unit_fallback, "status": "unavailable"}
-
+                canonical = canonical_keys[key]
+                if canonical in CRYSTALFORMER_FIELDS:
+                    group, field, unit = CRYSTALFORMER_FIELDS[canonical]
+                    value = None
+                    status = "unavailable"
+                    source = None
+                    if cf_result and cf_result.get("status") == "success":
+                        value = (cf_result.get(group) or {}).get(field)
+                        source = cf_result.get("model_source", "CrystalFormer")
+                        if isinstance(value, float) and not math.isfinite(value):
+                            value = None
+                        if value is not None:
+                            status = "estimated" if cf_result.get("is_fallback") else "calculated"
+                    calculated_properties[key] = {
+                        "property_key": key,
+                        "value": round(value, 6) if isinstance(value, float) else value,
+                        "unit": unit,
+                        "status": status,
+                        "source_model": source,
+                    }
 
                 elif key in ["ionic_conductivity", "ionic_conductivity_activation_energy", "activation_energy_eV", "activation_energy"]:
+                    is_cond = key == "ionic_conductivity"
                     if IONIC_LOADED:
-                        res = calculate_ionic_transport_for_structure(structure, temperature_k=temperature)
+                        if ionic_result is None:
+                            ionic_result = calculate_ionic_transport_for_structure(structure, temperature_k=temperature)
+                        res = ionic_result
                         if res["status"] == "calculated":
-                            is_cond = "conductivity" in key
                             val = res["conductivity_s_cm"] if is_cond else res["activation_energy_ev"]
                             unit = "S/cm" if is_cond else "eV"
-                            fval = float(f"{float(val):.6g}") if val is not None else None
+                            fval = float(f"{float(val):.6g}") if val is not None and math.isfinite(float(val)) else None
                             calculated_properties[key] = {
                                 "property_key": key,
                                 "value": fval,
                                 "unit": unit,
-                                "status": "calculated",
+                                "status": "calculated" if fval is not None else "unavailable",
                                 "source_model": "IonCast-v5/v6",
                                 "raw_details": res.get("raw_details", {})
                             }
@@ -289,7 +281,7 @@ async def predict_properties(
                             calculated_properties[key] = {
                                 "property_key": key,
                                 "value": None,
-                                "unit": "S/cm" if "conductivity" in key else "eV",
+                                "unit": "S/cm" if is_cond else "eV",
                                 "status": "failed",
                                 "warnings": res.get("warnings", [])
                             }
@@ -297,29 +289,41 @@ async def predict_properties(
                         calculated_properties[key] = {
                             "property_key": key,
                             "value": None,
-                            "unit": "S/cm" if "conductivity" in key else "eV",
+                            "unit": "S/cm" if is_cond else "eV",
                             "status": "unavailable",
                             "warnings": ["IonCast models not loaded on server"]
                         }
-           
+
+                elif key in {"num_sites", "volume", "density"}:
+                    value, unit = {
+                        "num_sites": (metadata["num_sites"], ""),
+                        "volume": (metadata["volume_A3"], "Å³"),
+                        "density": (metadata["density_g_cm3"], "g/cm³"),
+                    }[key]
+                    calculated_properties[key] = {
+                        "property_key": key, "value": value, "unit": unit, "status": "calculated"
+                    }
+                else:
+                    calculated_properties[key] = {
+                        "property_key": key, "value": None, "unit": "", "status": "unavailable"
+                    }
             except Exception as prop_err:
                 calculated_properties[key] = {"property_key": key, "value": None, "unit": "", "status": "failed", "warnings": [str(prop_err)]}
-
-        base_energy = -3.42
-        bfsy_obj = locals().get("bfsy_result") or locals().get("bfsy_res")
-        if bfsy_obj and bfsy_obj.get("energy_per_atom_eV") is not None:
-            base_energy = bfsy_obj["energy_per_atom_eV"]
 
         response_payload = {
             "status": "success",
             "material_metadata": metadata,
-            "model_used": "BFSYPipeline-Unified",
-            "base_outputs": {"energy_per_atom": {"value": base_energy, "unit": "eV/atom", "status": "calculated"}},
+            "model_used": ", ".join(dict.fromkeys(
+                prop["source_model"] for prop in calculated_properties.values() if prop.get("source_model")
+            )) or "Structure analysis",
+            "base_outputs": {"energy_per_atom": {"value": None, "unit": "eV/atom", "status": "unavailable"}},
             "properties": calculated_properties
         }
 
         # 2. Persist calculated prediction to MongoDB
-        if MATERIALS_DB_ENABLED:
+        if MATERIALS_DB_ENABLED and all(
+            prop["status"] == "calculated" for prop in calculated_properties.values()
+        ):
             try:
                 save_material_prediction(
                     formula=formula_reduced,
@@ -328,13 +332,17 @@ async def predict_properties(
                     structure=structure,
                     cif_text=cif_decoded,
                     filename=file.filename,
-                    source="CrystalFormer-Unified",
-                    temperature_k=temperature
+                    source=response_payload["model_used"],
+                    temperature_k=temperature,
+                    prediction_kind="properties",
+                    property_keys=requested_keys,
                 )
             except Exception as save_err:
                 print(f"[MongoDB] Notice: Could not save prediction to DB: {save_err}")
 
         return response_payload
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Multi-property analysis error: {str(e)}")
 
@@ -344,12 +352,15 @@ async def predict_properties(
 # ---------------------------------------------------------
 @router.post("/analyze-cif")
 async def analyze_cif_features(file: UploadFile = File(...)):
-    if not file.filename.endswith('.cif'):
+    if not file.filename or not file.filename.lower().endswith(".cif"):
         raise HTTPException(status_code=400, detail="Only .cif files are supported.")
     
     try:
         content = await file.read()
-        structure = Structure.from_str(content.decode("utf-8"), fmt="cif")
+        try:
+            structure = Structure.from_str(content.decode("utf-8"), fmt="cif")
+        except (ValueError, IndexError, KeyError, TypeError) as error:
+            raise HTTPException(status_code=422, detail="Unable to parse CIF structure.") from error
         
         sga = SpacegroupAnalyzer(structure)
         lattice = structure.lattice
@@ -371,13 +382,17 @@ async def analyze_cif_features(file: UploadFile = File(...)):
         }
         
         try:
+            from matminer.featurizers.composition import ElementProperty
             ep = ElementProperty.from_preset(preset_name="magpie")
-            comp_features = ep.featurize(structure.composition)
-            labels = ep.feature_labels()
+            features = dict(zip(ep.feature_labels(), ep.featurize(structure.composition)))
+
+            def mean_property(name):
+                value = features.get(f"MagpieData mean {name}")
+                return round(float(value), 2) if value is not None and math.isfinite(value) else None
             magpie_summary = {
-                "mean_atomic_number": round(comp_features[labels.index("Number mean")], 2),
-                "mean_electronegativity": round(comp_features[labels.index("MendeleevNumber mean")], 2) if "MendeleevNumber mean" in labels else None,
-                "mean_atomic_radius": round(comp_features[labels.index("AtomicRadius mean")], 2) if "AtomicRadius mean" in labels else None,
+                "mean_atomic_number": mean_property("Number"),
+                "mean_electronegativity": mean_property("Electronegativity"),
+                "mean_atomic_radius": mean_property("CovalentRadius"),
             }
         except Exception:
             magpie_summary = {"note": "Matminer composition descriptors skipped"}
@@ -387,6 +402,8 @@ async def analyze_cif_features(file: UploadFile = File(...)):
             "structural_features": structural_data,
             "compositional_features": magpie_summary
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Analysis error: {str(e)}")
 
@@ -398,7 +415,7 @@ async def analyze_cif_features(file: UploadFile = File(...)):
 async def crystalformer_predict_endpoint(
     file: Optional[UploadFile] = File(None),
     formula: Optional[str] = Form(None),
-    temperature: float = Form(300.0),
+    temperature: float = Form(300.0, gt=0, allow_inf_nan=False),
     space_group: Optional[str] = Form(None),
     dopant_element: Optional[str] = Form(None),
     dopant_fraction: Optional[float] = Form(None),
@@ -410,26 +427,35 @@ async def crystalformer_predict_endpoint(
     and Derived 3 (young's modulus, fracture toughness, electronic conductivity).
     Accepts an uploaded CIF file OR a chemical formula string (synthesized via CIF Generator).
     """
+    has_upload = bool(file and file.filename and file.filename.strip())
+    if not has_upload and not (formula and formula.strip()):
+        raise HTTPException(status_code=400, detail="Please upload a .cif file or provide a material formula.")
     if not CRYSTALFORMER_LOADED or not crystalformer_service:
-        raise HTTPException(status_code=500, detail="CrystalFormer service is not loaded.")
+        raise HTTPException(status_code=503, detail="CrystalFormer service is not loaded.")
 
     try:
+        has_doping = bool(dopant_element or host_site_species or dopant_fraction is not None)
         # Check MongoDB Cache for Formula
-        if formula and formula.strip() and not (file and file.filename and file.filename.strip()):
+        if not has_upload:
             clean_form = formula.strip()
-            if MATERIALS_DB_ENABLED and not dopant_element and not bypass_cache:
-                cached_doc = get_cached_prediction(formula=clean_form, reduced_formula=clean_form)
-                if cached_doc and "full_prediction_payload" in cached_doc:
+            if MATERIALS_DB_ENABLED and not has_doping and not space_group and not bypass_cache:
+                cached_doc = get_cached_prediction(
+                    formula=clean_form, temperature_k=temperature, prediction_kind="formula"
+                )
+                if cached_doc and (cached_doc.get("full_prediction_payload") or {}).get("core_properties"):
                     cached_res = cached_doc["full_prediction_payload"]
                     cached_res["cached_from_db"] = True
                     cached_res["db_record_id"] = str(cached_doc["_id"])
                     cached_res["db_cached_at"] = str(cached_doc.get("updated_at") or cached_doc.get("created_at"))
                     return cached_res
 
-        if file and file.filename and file.filename.strip():
+        if has_upload:
             content = await file.read()
             cif_text = content.decode("utf-8", errors="replace")
-            structure = Structure.from_str(cif_text, fmt="cif")
+            try:
+                structure = Structure.from_str(cif_text, fmt="cif")
+            except (ValueError, IndexError, KeyError, TypeError) as error:
+                raise HTTPException(status_code=422, detail="Unable to parse CIF structure.") from error
             reduced_form = structure.composition.reduced_formula
 
             # Check MongoDB Cache for Structure/CIF
@@ -437,9 +463,11 @@ async def crystalformer_predict_endpoint(
                 cached_doc = get_cached_prediction(
                     formula=reduced_form,
                     reduced_formula=reduced_form,
-                    cif_text=cif_text
+                    cif_text=cif_text,
+                    temperature_k=temperature,
+                    prediction_kind="crystalformer",
                 )
-                if cached_doc and "full_prediction_payload" in cached_doc:
+                if cached_doc and (cached_doc.get("full_prediction_payload") or {}).get("core_properties"):
                     cached_res = cached_doc["full_prediction_payload"]
                     cached_res["cached_from_db"] = True
                     cached_res["db_record_id"] = str(cached_doc["_id"])
@@ -451,7 +479,7 @@ async def crystalformer_predict_endpoint(
             res["filename"] = file.filename
 
             # Save to MongoDB
-            if MATERIALS_DB_ENABLED:
+            if MATERIALS_DB_ENABLED and res.get("status") == "success" and not res.get("is_fallback"):
                 try:
                     save_material_prediction(
                         formula=res.get("formula", reduced_form),
@@ -461,14 +489,15 @@ async def crystalformer_predict_endpoint(
                         cif_text=cif_text,
                         filename=file.filename,
                         source=res.get("model_source", "CrystalFormer"),
-                        temperature_k=temperature
+                        temperature_k=temperature,
+                        prediction_kind="crystalformer",
                     )
                 except Exception as save_err:
                     print(f"[MongoDB] Notice: Could not save prediction to DB: {save_err}")
 
             return res
 
-        elif formula and formula.strip():
+        else:
             res = crystalformer_service.predict_from_formula(
                 formula=formula.strip(),
                 temperature_k=temperature,
@@ -479,23 +508,25 @@ async def crystalformer_predict_endpoint(
             )
 
             # Save to MongoDB
-            if MATERIALS_DB_ENABLED and not dopant_element and not bypass_cache:
+            if (MATERIALS_DB_ENABLED and not has_doping and res.get("status") == "success"
+                    and not res.get("is_fallback")):
                 try:
                     save_material_prediction(
-                        formula=res.get("formula", formula.strip()),
+                        formula=formula.strip(),
                         full_payload=res,
                         reduced_formula=res.get("formula"),
                         cif_text=res.get("cif_string"),
                         filename=f"{formula.strip()}.cif",
                         source=res.get("model_source", "CrystalFormer"),
-                        temperature_k=temperature
+                        temperature_k=temperature,
+                        prediction_kind="space_group" if space_group else "formula",
                     )
                 except Exception as save_err:
                     print(f"[MongoDB] Notice: Could not save prediction to DB: {save_err}")
 
             return res
-        else:
-            raise HTTPException(status_code=400, detail="Please upload a .cif file or provide a material formula.")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"CrystalFormer prediction error: {str(e)}")
 
@@ -716,8 +747,11 @@ def generate_csv_string(records: List[dict]) -> str:
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
-    for r in records:
-        writer.writerow(r)
+    for record in records:
+        writer.writerow({
+            key: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value
+            for key, value in record.items()
+        })
     return output.getvalue()
 
 
@@ -769,13 +803,13 @@ def process_single_cif_record(
                 if "crystal_system" in requested_set:
                     row["crystal_system"] = "Unknown"
 
-            if "lattice_params" in requested_set:
-                row["lattice_a"] = round(float(lattice.a), 3)
-                row["lattice_b"] = round(float(lattice.b), 3)
-                row["lattice_c"] = round(float(lattice.c), 3)
-                row["alpha"] = round(float(lattice.alpha), 2)
-                row["beta"] = round(float(lattice.beta), 2)
-                row["gamma"] = round(float(lattice.gamma), 2)
+        if "lattice_params" in requested_set:
+            row["lattice_a"] = round(float(lattice.a), 3)
+            row["lattice_b"] = round(float(lattice.b), 3)
+            row["lattice_c"] = round(float(lattice.c), 3)
+            row["alpha"] = round(float(lattice.alpha), 2)
+            row["beta"] = round(float(lattice.beta), 2)
+            row["gamma"] = round(float(lattice.gamma), 2)
 
         # Determine if CrystalFormer / GNN feature extraction is required
         crystalformer_batch_keys = {
@@ -785,7 +819,6 @@ def process_single_cif_record(
             "ehull", "is_stable", "energy_above_hull",
             "band_gap", "electronic_conductivity", "electronic_state"
         }
-        therm_keys = {"thermal_conductivity", "debye_temperature", "phonon_frequency_proxy"}
 
         # 1. CrystalFormer Core & Derived Properties (Bulk, Shear, Young's, Fracture Toughness, Band Gap, Electronic Cond, Ef, Ehull)
         if requested_set & crystalformer_batch_keys:
@@ -813,7 +846,7 @@ def process_single_cif_record(
                         if "pughs_ratio" in requested_set:
                             row["pughs_ratio"] = aux.get("pughs_ratio")
                         if "elastic_anisotropy" in requested_set:
-                            row["elastic_anisotropy"] = 1.2
+                            row["elastic_anisotropy"] = aux.get("elastic_anisotropy")
                         if any(k in requested_set for k in ["formation_energy", "formation_energy_per_atom", "formation_energy_eV_atom"]):
                             row["formation_energy_eV_atom"] = core.get("formation_energy_eV_atom")
                         if any(k in requested_set for k in ["ehull", "energy_above_hull"]):
@@ -829,12 +862,19 @@ def process_single_cif_record(
                         if "electronic_state" in requested_set:
                             row["electronic_state"] = aux.get("electronic_nature")
                         row["model_source"] = cf_res.get("model_source", "CrystalFormer")
+                        if cf_res.get("is_fallback"):
+                            row["error_message"] = "Estimated by a fallback model. Native CrystalFormer inference unavailable."
+                        if (("is_stable" in requested_set and row.get("is_stable") is None)
+                                or ("ehull" in requested_set and row.get("ehull_eV_per_atom") is None)):
+                            row["error_message"] = row["error_message"] or "Stability data unavailable."
                     else:
                         row["error_message"] = f"CrystalFormer error: {cf_res.get('error')}"
                 except Exception as cf_err:
                     row["error_message"] = f"CrystalFormer warning: {str(cf_err)}"
             elif not (CRYSTALFORMER_LOADED and crystalformer_service):
                 row["error_message"] = "CrystalFormer service unavailable on server."
+            if row["error_message"]:
+                row["status"] = "warning"
 
         # 2. Ionic Transport Properties (IonCast v5 Stack)
         ionic_keys = {"ionic_conductivity", "activation_energy"}
@@ -849,24 +889,38 @@ def process_single_cif_record(
                             row["ionic_conductivity_S_cm"] = float(f"{float(cond):.6g}") if cond is not None else None
                         if "activation_energy" in requested_set:
                             row["activation_energy_eV"] = round(float(ea), 4) if ea is not None else None
+                        if (("ionic_conductivity" in requested_set and cond is None)
+                                or ("activation_energy" in requested_set and ea is None)):
+                            row["status"] = "warning"
+                            row["error_message"] = row["error_message"] or "Incomplete ionic transport prediction."
                     else:
                         row["status"] = "warning"
+                        row["error_message"] = row["error_message"] or "; ".join(res.get("warnings") or ["Ionic transport failed."])
                         if "ionic_conductivity" in requested_set: row["ionic_conductivity_S_cm"] = None
                         if "activation_energy" in requested_set: row["activation_energy_eV"] = None
                 except Exception as ie:
                     row["status"] = "warning"
+                    row["error_message"] = row["error_message"] or str(ie)
                     if "ionic_conductivity" in requested_set: row["ionic_conductivity_S_cm"] = None
                     if "activation_energy" in requested_set: row["activation_energy_eV"] = None
             else:
+                row["status"] = "warning"
+                row["error_message"] = row["error_message"] or "IonCast models unavailable on server."
                 if "ionic_conductivity" in requested_set: row["ionic_conductivity_S_cm"] = None
                 if "activation_energy" in requested_set: row["activation_energy_eV"] = None
+
+        for name, value in row.items():
+            if isinstance(value, float) and not math.isfinite(value):
+                row[name] = None
+                row["status"] = "warning"
+                row["error_message"] = row["error_message"] or f"No finite result for {name}."
 
     except Exception as e:
         row["status"] = "failed"
         row["error_message"] = str(e)
 
     # Persist batch row prediction into MongoDB
-    if MATERIALS_DB_ENABLED and row.get("status") in ["success", "warning"]:
+    if MATERIALS_DB_ENABLED and row["status"] == "success":
         try:
             save_material_prediction(
                 formula=row.get("formula", "Unknown"),
@@ -876,10 +930,11 @@ def process_single_cif_record(
                 cif_text=cif_text,
                 filename=filename,
                 source=row.get("model_source", "BatchPipeline"),
-                temperature_k=temperature
+                temperature_k=temperature,
+                property_keys=requested_keys,
             )
         except Exception as save_err:
-            pass
+            print(f"[MongoDB] Could not save batch record: {save_err}")
 
     return row
 
@@ -900,22 +955,27 @@ def run_batch_prediction_worker(
 
     for idx, (filename, cif_text) in enumerate(cif_items):
         job["current_file"] = filename
-        job["completed"] = idx
-        job["progress"] = int((idx / total) * 100) if total > 0 else 0
-
-        row = process_single_cif_record(filename, cif_text, requested_keys, temperature)
+        try:
+            row = process_single_cif_record(filename, cif_text, requested_keys, temperature)
+        except Exception as error:
+            row = {"filename": filename, "status": "failed", "error_message": str(error)}
         results.append(row)
         job["results"] = results
+        job["completed"] = idx + 1
+        job["progress"] = int((idx + 1) * 100 / total)
 
     successful = sum(1 for r in results if r.get("status") == "success")
     failed = sum(1 for r in results if r.get("status") == "failed")
     warnings_count = sum(1 for r in results if r.get("status") == "warning")
 
-    csv_str = generate_csv_string(results)
+    try:
+        csv_str = generate_csv_string(results)
+    except Exception as error:
+        job.update(status="failed", error=f"CSV export failed: {error}", completed=total)
+        return
 
     job["completed"] = total
     job["progress"] = 100
-    job["status"] = "completed"
     job["current_file"] = "Complete"
     job["csv_content"] = csv_str
     job["summary"] = {
@@ -924,6 +984,7 @@ def run_batch_prediction_worker(
         "warnings": warnings_count,
         "failed": failed
     }
+    job["status"] = "completed"
 
 
 @router.get("/batch-properties")
@@ -935,56 +996,63 @@ def get_batch_properties():
 @router.get("/batch-sample-cifs")
 def get_batch_sample_cifs():
     """Returns sample CIF filenames and contents for fast testing."""
-    sample_files = []
-    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    for name in ["test_curr.cif", "test2.cif"]:
-        path = os.path.join(base_dir, name)
-        if os.path.exists(path):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    sample_files.append({"filename": name, "content": f.read()})
-            except Exception:
-                pass
+    # Build the examples in memory so a clean checkout needs no local scratch files.
+    from pymatgen.core import Lattice
+
+    examples = {
+        "NaCl.cif": Structure.from_spacegroup(
+            "Fm-3m", Lattice.cubic(5.64), ["Na", "Cl"], [[0, 0, 0], [0.5, 0.5, 0.5]]
+        ),
+        "Si.cif": Structure.from_spacegroup("Fd-3m", Lattice.cubic(5.43), ["Si"], [[0, 0, 0]]),
+    }
+    sample_files = [
+        {"filename": name, "content": structure.to(fmt="cif")}
+        for name, structure in examples.items()
+    ]
     return {"samples": sample_files}
+
+
+MAX_BATCH_FILES = 500
+MAX_CIF_BYTES = 16 * 1024 * 1024
+MAX_BATCH_BYTES = 256 * 1024 * 1024
 
 
 async def _extract_cif_items_from_uploads(files: List[UploadFile]) -> List[Tuple[str, str]]:
     """Helper to extract (filename, cif_text) pairs from uploaded .cif files and .zip archives."""
     cif_items: List[Tuple[str, str]] = []
 
-    for f in files:
-        fname = f.filename or "unknown"
-        data = await f.read()
+    total_bytes = 0
 
-        if fname.lower().endswith(".zip"):
+    def add_cif(name: str, data: bytes):
+        nonlocal total_bytes
+        total_bytes += len(data)
+        if len(data) > MAX_CIF_BYTES or total_bytes > MAX_BATCH_BYTES or len(cif_items) >= MAX_BATCH_FILES:
+            raise HTTPException(status_code=413, detail="Batch exceeds CIF file count or size limit.")
+        text = data.decode("utf-8", errors="replace")
+        if text.strip():
+            cif_items.append((os.path.basename(name), text))
+
+    for upload in files:
+        name = upload.filename or "unknown"
+        if name.lower().endswith(".zip"):
             try:
-                with zipfile.ZipFile(io.BytesIO(data)) as z:
-                    for name in z.namelist():
-                        base = os.path.basename(name)
-                        if base.lower().endswith(".cif") and not name.startswith("__MACOSX") and not base.startswith("._"):
-                            try:
-                                text = z.read(name).decode("utf-8", errors="replace")
-                                if text.strip():
-                                    cif_items.append((base, text))
-                            except Exception:
-                                pass
-            except Exception as ze:
-                raise HTTPException(status_code=400, detail=f"Failed to read zip archive '{fname}': {str(ze)}")
-        elif fname.lower().endswith(".cif"):
-            try:
-                text = data.decode("utf-8", errors="replace")
-                if text.strip():
-                    cif_items.append((os.path.basename(fname), text))
-            except Exception as ce:
-                raise HTTPException(status_code=400, detail=f"Failed to read CIF file '{fname}': {str(ce)}")
+                with zipfile.ZipFile(upload.file) as archive:
+                    for info in archive.infolist():
+                        base = os.path.basename(info.filename)
+                        if (not base.lower().endswith(".cif") or base.startswith("._")
+                                or info.filename.startswith("__MACOSX")):
+                            continue
+                        if info.file_size > MAX_CIF_BYTES or total_bytes + info.file_size > MAX_BATCH_BYTES:
+                            raise HTTPException(status_code=413, detail="Uncompressed CIF size limit exceeded.")
+                        # Use the entry itself so duplicate names read their own bytes.
+                        with archive.open(info) as member:
+                            add_cif(base, member.read(MAX_CIF_BYTES + 1))
+            except (zipfile.BadZipFile, RuntimeError, OSError, EOFError) as error:
+                raise HTTPException(status_code=400, detail=f"Cannot read ZIP archive '{name}'.") from error
         else:
-            # Check if file has CIF headers
-            try:
-                text = data.decode("utf-8", errors="replace")
-                if "data_" in text or "_cell_length_" in text:
-                    cif_items.append((os.path.basename(fname), text))
-            except Exception:
-                pass
+            data = await upload.read(MAX_CIF_BYTES + 1)
+            if name.lower().endswith(".cif") or b"data_" in data or b"_cell_length_" in data:
+                add_cif(name, data)
 
     if not cif_items:
         raise HTTPException(
@@ -999,7 +1067,7 @@ async def start_batch_prediction(
     background_tasks: BackgroundTasks,
     files: List[UploadFile] = File(...),
     properties: str = Form(default="formula,crystal_system,space_group,density,bulk_modulus,shear_modulus,youngs_modulus,fracture_toughness,formation_energy,ehull,is_stable,band_gap,electronic_conductivity,ionic_conductivity,activation_energy"),
-    temperature: float = Form(298.15)
+    temperature: float = Form(298.15, gt=0, allow_inf_nan=False)
 ):
     """
     Accepts uploaded .zip archive(s) or multiple .cif files, extracts structures,
@@ -1007,8 +1075,11 @@ async def start_batch_prediction(
     """
     cif_items = await _extract_cif_items_from_uploads(files)
 
+    requested_keys = list(dict.fromkeys(k.strip() for k in properties.split(",") if k.strip()))
+    if not requested_keys:
+        raise HTTPException(status_code=400, detail="Select at least one property.")
+
     job_id = str(uuid.uuid4())
-    requested_keys = [k.strip() for k in properties.split(",") if k.strip()]
 
     BATCH_JOBS[job_id] = {
         "job_id": job_id,
@@ -1077,9 +1148,9 @@ def download_batch_prediction_csv(job_id: str):
     job = BATCH_JOBS.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Batch prediction job not found.")
-    csv_content = job.get("csv_content", "")
-    if not csv_content and job.get("results"):
-        csv_content = generate_csv_string(job["results"])
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Batch CSV is available after completion.")
+    csv_content = job["csv_content"]
 
     return Response(
         content=csv_content,
@@ -1136,6 +1207,7 @@ async def batch_predict_crystalformer(
                         "compressibility_GPa_inv": aux.get("compressibility_GPa_inv"),
                         "electronic_nature": aux.get("electronic_nature"),
                         "status": "success",
+                        "is_fallback": bool(r.get("is_fallback")),
                         "model_source": r.get("model_source", "CrystalFormer"),
                         "error_message": None
                     })
@@ -1148,7 +1220,7 @@ async def batch_predict_crystalformer(
                     })
             model_name = "CrystalFormerService"
         else:
-            raise HTTPException(status_code=500, detail="No prediction engine available on server.")
+            raise HTTPException(status_code=503, detail="No prediction engine available on server.")
 
         csv_str = generate_csv_string(records)
         successful = sum(1 for r in records if r.get("status") == "success")
@@ -1163,6 +1235,8 @@ async def batch_predict_crystalformer(
             "results": records,
             "csv_content": csv_str
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"CrystalFormer batch prediction error: {str(e)}")
 
@@ -1266,7 +1340,9 @@ def lookup_material_by_formula_or_id(
                 })
                 if ob_doc:
                     # Check if predictions has evaluated it by cif_hash
-                    pred_match = predictions_collection.find_one({"cif_hash": ob_doc.get("cif_hash")})
+                    pred_match = None
+                    if predictions_collection is not None and ob_doc.get("cif_hash"):
+                        pred_match = predictions_collection.find_one({"cif_hash": ob_doc["cif_hash"]})
                     if pred_match:
                         pred_match["_id"] = str(pred_match["_id"])
                         cached = pred_match
@@ -1334,17 +1410,17 @@ def lookup_material_by_formula_or_id(
         full_p = cached.get("full_prediction_payload") or {}
 
         # Fallback values from full_prediction_payload if summary_metrics is empty
-        if not sum_m.get("bulk_modulus_GPa") and full_p.get("bulk_modulus_GPa") is not None:
+        if sum_m.get("bulk_modulus_GPa") is None and full_p.get("bulk_modulus_GPa") is not None:
             sum_m["bulk_modulus_GPa"] = full_p.get("bulk_modulus_GPa")
-        if not sum_m.get("shear_modulus_GPa") and full_p.get("shear_modulus_GPa") is not None:
+        if sum_m.get("shear_modulus_GPa") is None and full_p.get("shear_modulus_GPa") is not None:
             sum_m["shear_modulus_GPa"] = full_p.get("shear_modulus_GPa")
-        if not sum_m.get("formation_energy_eV_atom") and full_p.get("formation_energy_eV_atom") is not None:
+        if sum_m.get("formation_energy_eV_atom") is None and full_p.get("formation_energy_eV_atom") is not None:
             sum_m["formation_energy_eV_atom"] = full_p.get("formation_energy_eV_atom")
-        if not sum_m.get("band_gap_eV") and full_p.get("band_gap_eV") is not None:
+        if sum_m.get("band_gap_eV") is None and full_p.get("band_gap_eV") is not None:
             sum_m["band_gap_eV"] = full_p.get("band_gap_eV")
-        if not sum_m.get("ionic_conductivity_S_cm") and full_p.get("ionic_conductivity_S_cm") is not None:
+        if sum_m.get("ionic_conductivity_S_cm") is None and full_p.get("ionic_conductivity_S_cm") is not None:
             sum_m["ionic_conductivity_S_cm"] = full_p.get("ionic_conductivity_S_cm")
-        if not sum_m.get("activation_energy_eV") and full_p.get("activation_energy_eV") is not None:
+        if sum_m.get("activation_energy_eV") is None and full_p.get("activation_energy_eV") is not None:
             sum_m["activation_energy_eV"] = full_p.get("activation_energy_eV")
 
         meta = dict(cached.get("metadata", {}) or {})
@@ -1370,7 +1446,7 @@ def lookup_material_by_formula_or_id(
             "space_group": meta.get("space_group") or cached.get("space_group"),
             "crystal_system": meta.get("crystal_system") or cached.get("crystal_system"),
             "metrics": sum_m,
-            "full_prediction": full_p if full_p else None,
+            "full_prediction": full_p if cached.get("prediction_kind") == "properties" else None,
             "has_cif": bool(cached.get("cif_content")),
             "cif_content": cached.get("cif_content"),
             "cached_at": str(cached.get("updated_at") or cached.get("created_at")),

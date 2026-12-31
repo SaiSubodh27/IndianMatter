@@ -9,10 +9,11 @@ Part B: runs the real doped branch of run_pipeline with n_configs=3 (parent
         S9_ordering trace line.
 """
 import sys
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(r"E:\IndianMatter")
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "cif_generator"))
 
 from pymatgen.core import Lattice, Structure
@@ -54,6 +55,12 @@ def test_a_ranked_api_shape():
 
 
 # ---------------- Part B: integration through the doped branch ----------------
+@patch("cif_pipeline.orchestrator.search_external_databases", new=None)
+@patch("cif_pipeline.orchestrator.cache_get", new=None)
+@patch("cif_pipeline.orchestrator.cache_put", new=None)
+@patch("cif_pipeline.orchestrator.resolve_parent_structure", new=None)
+@patch("cif_pipeline.orchestrator.apply_doping_with_validation", new=None)
+@patch("cif_pipeline.orchestrator.relax_with_mace", new=None)
 def test_b_n_configs_in_pipeline():
     K = 3
     parent = Structure.from_spacegroup(

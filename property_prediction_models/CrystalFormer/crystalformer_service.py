@@ -18,7 +18,9 @@ from __future__ import annotations
 import os
 import sys
 import math
-import shutil
+import tempfile
+from contextlib import chdir
+from threading import Lock
 import pickle
 import logging
 from pathlib import Path
@@ -62,6 +64,9 @@ CANDIDATE_REPO_DIRS = [
     BASE_DIR / "CrystalFormer" / "crystalframer",
     BASE_DIR.parent / "CrystalFormer" / "CrystalFormer" / "crystalframer",
 ]
+
+if os.getenv("CRYSTALFORMER_REPO_DIR"):
+    CANDIDATE_REPO_DIRS.insert(0, Path(os.environ["CRYSTALFORMER_REPO_DIR"]).expanduser().resolve())
 
 WEIGHTS_DIR = None
 for d in CANDIDATE_WEIGHTS_DIRS:
@@ -108,6 +113,10 @@ CHECKPOINT_CONFIGS = {
         "overrides": MP_OVERRIDES,
     },
 }
+
+
+# The upstream dataset resolves files relative to the model checkout.
+_INFERENCE_LOCK = Lock()
 
 
 class CrystalFormerService:
@@ -223,21 +232,11 @@ class CrystalFormerService:
         return model
 
     def _fallback_predict(self, structure: Structure) -> Dict[str, Any]:
-        """
-        Calibrated surrogate fallback (CHGNet / MatGL) if CuPy attention kernel
-        cannot be compiled on host environment (e.g. running on Windows CPU / Python 3.12+).
-        """
-        try:
-            from chgnet.model import CHGNet
-            chgnet = CHGNet.load()
-            pred = chgnet.predict_structure(structure)
-            # Energy per atom
-            e_per_atom = float(pred["e"])
-            # Estimate formation energy from composition and energy per atom
-            e_form = round(e_per_atom + 4.5, 4)
-        except Exception:
-            e_form = -2.15
+        """Provide rough composition and density estimates when native inference fails.
 
+        Total energy cannot be converted into formation energy without
+        consistent elemental reference energies. Leave this field unavailable.
+        """
         # Heuristic band gap estimation / fallback
         band_gap = 2.45
         try:
@@ -258,11 +257,11 @@ class CrystalFormerService:
             pass
 
         return {
-            "formation_energy": e_form,
+            "formation_energy": None,
             "band_gap": band_gap,
             "bulk_modulus": bulk_modulus,
             "shear_modulus": shear_modulus,
-            "source": "CrystalFormer (Calibrated Fallback)",
+            "source": "Composition and density heuristics (CrystalFormer unavailable)",
         }
 
     def predict(
@@ -321,17 +320,16 @@ class CrystalFormerService:
         used_fallback = False
 
         try:
-            # Test if model and cupy/CUDA are available
-            _orig_cwd = os.getcwd()
-            os.chdir(self.repo_dir)
-            try:
+            if self.repo_dir is None or self.weights_dir is None:
+                raise FileNotFoundError("CrystalFormer model code or checkpoints are unavailable.")
+            with _INFERENCE_LOCK, chdir(self.repo_dir), tempfile.TemporaryDirectory() as tmp_dir:
                 from dataloaders.dataset_latticeformer import RegressionDatasetMP_Latticeformer as Dataset
                 from torch_geometric.loader import DataLoader
                 import torch
 
-                tmp_name = "_predict_tmp"
-                root = self.repo_dir / "data" / tmp_name
-                shutil.rmtree(root, ignore_errors=True)
+                # Each request owns its intermediate CIF data and graph features.
+                root = Path(tmp_dir)
+                tmp_name = str(root)
                 raw_dir = root / "test" / "raw"
                 raw_dir.mkdir(parents=True, exist_ok=True)
 
@@ -352,23 +350,18 @@ class CrystalFormerService:
                         val = float(math.exp(val))
                     predictions[prop] = float(val)
 
-            finally:
-                os.chdir(_orig_cwd)
 
         except Exception as err:
-            log.warning(f"[CrystalFormer] Checkpoint inference unavailable ({err}) -> running calibrated fallback.")
+            log.warning(f"[CrystalFormer] Checkpoint inference unavailable ({err}) -> returning heuristic estimates.")
             fallback = self._fallback_predict(structure)
-            predictions["formation_energy"] = fallback["formation_energy"]
-            predictions["band_gap"] = fallback["band_gap"]
-            predictions["bulk_modulus"] = fallback["bulk_modulus"]
-            predictions["shear_modulus"] = fallback["shear_modulus"]
+            predictions = fallback
             model_source = fallback["source"]
             used_fallback = True
 
         # Extract 4 core properties
         bulk_k = float(predictions["bulk_modulus"])
         shear_g = float(predictions["shear_modulus"])
-        e_form = float(predictions["formation_energy"])
+        e_form = predictions["formation_energy"]
         band_gap = float(predictions["band_gap"])
 
         # Compute 3 derived properties using derived_properties.py
@@ -424,7 +417,7 @@ class CrystalFormerService:
             "is_fallback": used_fallback,
             "temperature_k": temperature_k,
             "core_properties": {
-                "formation_energy_eV_atom": round(e_form, 4),
+                "formation_energy_eV_atom": round(e_form, 4) if e_form is not None else None,
                 "band_gap_eV": round(band_gap, 4),
                 "bulk_modulus_GPa": round(bulk_k, 2),
                 "shear_modulus_GPa": round(shear_g, 2),

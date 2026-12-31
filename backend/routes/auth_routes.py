@@ -11,10 +11,6 @@ from dotenv import load_dotenv
 env_path = os.path.join(os.path.dirname(__file__), "..", ".env")
 load_dotenv(env_path)
 
-print(f"[startup] auth_routes.py: GOOGLE_CLIENT_ID is {'SET' if os.getenv('GOOGLE_CLIENT_ID') else 'NOT SET'}")
-print(f"[startup] auth_routes.py: GOOGLE_CLIENT_SECRET is {'SET' if os.getenv('GOOGLE_CLIENT_SECRET') else 'NOT SET'}")
-print(f"[startup] auth_routes.py: GITHUB_CLIENT_ID is {'SET' if os.getenv('GITHUB_CLIENT_ID') else 'NOT SET'}")
-print(f"[startup] auth_routes.py: GITHUB_CLIENT_SECRET is {'SET' if os.getenv('GITHUB_CLIENT_SECRET') else 'NOT SET'}")
 
 from auth import (
     verify_password,
@@ -63,6 +59,10 @@ def _user_public_dict(user: dict) -> dict:
 
 @router.post("/register", response_model=Token)
 def register(payload: UserCreate):
+    if users_collection is None:
+        raise HTTPException(status_code=503, detail="Account database unavailable.")
+    if not payload.password.strip() or len(payload.password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=422, detail="Enter a password of up to 72 UTF-8 bytes.")
     existing = users_collection.find_one({"email": payload.email})
     if existing:
         raise HTTPException(
@@ -98,6 +98,8 @@ def register(payload: UserCreate):
 
 @router.post("/login", response_model=Token)
 def login(payload: UserLogin):
+    if users_collection is None:
+        raise HTTPException(status_code=503, detail="Account database unavailable.")
     user = users_collection.find_one({"email": payload.email})
     if not user or not user.get("hashed_password"):
         raise HTTPException(
@@ -129,10 +131,21 @@ def login(payload: UserLogin):
     )
 
 
+@router.get("/providers")
+def configured_providers():
+    """Only advertise OAuth providers configured on this API."""
+    return {
+        name: bool(os.getenv(name.upper() + "_CLIENT_ID") and os.getenv(name.upper() + "_CLIENT_SECRET"))
+        for name in ("google", "github")
+    }
+
+
 @router.get("/google/login")
 async def google_login(request: Request):
     """Redirects the user to Google's OAuth 2.0 consent screen."""
     redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback")
+    if not configured_providers()["google"]:
+        raise HTTPException(status_code=503, detail="This login provider is not configured.")
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
@@ -208,6 +221,8 @@ async def google_callback(request: Request):
 async def github_login(request: Request):
     """Redirects the user to GitHub's OAuth 2.0 consent screen."""
     redirect_uri = os.getenv("GITHUB_REDIRECT_URI", "http://localhost:8000/api/auth/github/callback")
+    if not configured_providers()["github"]:
+        raise HTTPException(status_code=503, detail="This login provider is not configured.")
     return await oauth.github.authorize_redirect(request, redirect_uri)
 
 

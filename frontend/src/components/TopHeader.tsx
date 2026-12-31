@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Search, Bell, ChevronDown, LogOut, Settings, Bookmark, Menu } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Settings, Bookmark, Menu } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 interface TopHeaderProps {
@@ -11,19 +11,11 @@ export default function TopHeader({ onToggleMobileMenu }: TopHeaderProps) {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
 
   const userName = user?.name || "Researcher";
   const userEmail = user?.email || "researcher@indianmatter.org";
   const isGoogle = !!user?.isGoogle;
   const initial = userName.charAt(0).toUpperCase();
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/app/materials?q=${encodeURIComponent(searchQuery)}`);
-    }
-  };
 
   const handleSignOut = () => {
     signOut();

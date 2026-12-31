@@ -21,9 +21,9 @@ from pymatgen.core import Lattice, Structure  # noqa: E402
 @pytest.fixture()
 def clean_cache(monkeypatch):
     monkeypatch.setenv("CIF_CACHE", "on")
-    cache_mod.purge()          # drop L1 (+ L2 when Mongo is up)
-    yield
-    cache_mod.purge()
+    # Isolate each test from the application's in-memory and persistent caches.
+    monkeypatch.setattr(cache_mod, "_L1", None)
+    monkeypatch.setattr(cache_mod, "_mongo_collection", lambda: None)
 
 
 def _nacl_match():
@@ -53,6 +53,9 @@ def test_second_call_makes_zero_external_calls(clean_cache):
     assert first.source == "existing_MP"
     assert second.source == "existing_MP"
     assert second.cif_string == first.cif_string
+    assert second.is_ordered == first.is_ordered is True
+    assert second.relaxation_status == first.relaxation_status
+    assert second.validation_report == first.validation_report
     s5 = [s for s in second.trace if s["step"] == "S5_cache"][-1]
     assert s5["data"]["hit"] is True
 
@@ -88,3 +91,17 @@ def test_cache_disabled_env(clean_cache, monkeypatch):
     assert cache_put("off", res) is False
     assert cache_get("off") is None
     assert stats()["cache_enabled"] is False
+
+
+@pytest.mark.parametrize("option", [
+    {"ordered_output": False},
+    {"n_configs": 3},
+    {"polymorph_policy": "lowest_ehull"},
+    {"mace_model_path": "alternate.model"},
+])
+def test_changed_output_options_do_not_reuse_cache(clean_cache, option):
+    match = _nacl_match()
+    with patch("cif_pipeline.orchestrator.search_external_databases", return_value=(match, [match])) as search:
+        run_pipeline(CompoundQuery(raw_input="NaCl"))
+        run_pipeline(CompoundQuery(raw_input="NaCl"), **option)
+    assert search.call_count == 2

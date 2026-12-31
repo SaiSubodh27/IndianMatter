@@ -7,9 +7,10 @@ interface ProtectedRouteProps {
 }
 
 export default function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, checkingSession } = useAuth();
   const location = useLocation();
 
+  if (checkingSession) return <div role="status">Checking session…</div>;
   if (!isAuthenticated) {
     const targetUrl = location.pathname + location.search;
     return (

@@ -13,7 +13,6 @@ import {
   ChevronUp,
   FileText,
   AlertCircle,
-  Tag,
   Flame,
   Layers,
   Database,
@@ -365,7 +364,7 @@ export default function LiteraturePage() {
             <span className="text-[#8C929C] font-medium">Sort by:</span>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="bg-[#FAF4EE] border border-[#E9DFD4] rounded-xl px-3 py-1.5 text-xs text-[#1E2227] outline-none focus:border-accent"
             >
               <option value="date">Publication Date (Newest)</option>

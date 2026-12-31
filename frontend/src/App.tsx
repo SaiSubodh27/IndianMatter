@@ -1,32 +1,34 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import MainLayout from "./layouts/MainLayout";
 import PublicLayout from "./layouts/PublicLayout";
 
 import LandingPage from "./pages/public/LandingPage";
-import ResearchPapersPage from "./pages/public/ResearchPapersPage";
 import SignInPage from "./pages/public/SignInPage";
 
-import DashboardPage from "./pages/dashboard/DashboardPage";
-import MaterialsSearchPage from "./pages/materials/MaterialsSearchPage";
-import MaterialDetailsPage from "./pages/materials/MaterialDetailsPage";
-import AdvancedSearchPage from "./pages/materials/AdvancedSearchPage";
-import DFTValidationPage from "./pages/dft/DFTValidationPage";
-import CIFGenerationPage from "./pages/cif/CIFGenerationPage";
-import BatchPredictionPage from "./pages/prediction/BatchPredictionPage";
-import PropertyPredictionPage from "./pages/prediction/PropertyPredictionPage";
-import StructureVizPage from "./pages/structure/StructureVizPage";
-import LiteraturePage from "./pages/literature/LiteraturePage";
-import SavedResultsPage from "./pages/results/SavedResultsPage";
-import SettingsPage from "./pages/settings/SettingsPage";
-import HelpPage from "./pages/help/HelpPage";
-import { AuthProvider } from "./contexts/AuthContext";
+import { AuthProvider } from "./contexts/AuthProvider";
 import ProtectedRoute from "./components/ProtectedRoute";
+
+const DashboardPage = lazy(() => import("./pages/dashboard/DashboardPage"));
+const MaterialsSearchPage = lazy(() => import("./pages/materials/MaterialsSearchPage"));
+const MaterialDetailsPage = lazy(() => import("./pages/materials/MaterialDetailsPage"));
+const AdvancedSearchPage = lazy(() => import("./pages/materials/AdvancedSearchPage"));
+const DFTValidationPage = lazy(() => import("./pages/dft/DFTValidationPage"));
+const CIFGenerationPage = lazy(() => import("./pages/cif/CIFGenerationPage"));
+const BatchPredictionPage = lazy(() => import("./pages/prediction/BatchPredictionPage"));
+const PropertyPredictionPage = lazy(() => import("./pages/prediction/PropertyPredictionPage"));
+const StructureVizPage = lazy(() => import("./pages/structure/StructureVizPage"));
+const LiteraturePage = lazy(() => import("./pages/literature/LiteraturePage"));
+const SavedResultsPage = lazy(() => import("./pages/results/SavedResultsPage"));
+const SettingsPage = lazy(() => import("./pages/settings/SettingsPage"));
+const HelpPage = lazy(() => import("./pages/help/HelpPage"));
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
+        <Suspense fallback={<div role="status">Loading page…</div>}>
+          <Routes>
           {/* Public Shell Routes */}
           <Route element={<PublicLayout />}>
             <Route path="/" element={<LandingPage />} />
@@ -146,8 +148,9 @@ export default function App() {
         {/* Direct Shortcuts & Global Fallback */}
         <Route path="/predict" element={<Navigate to="/app/predict" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </AuthProvider>
-  </BrowserRouter>
+          </Routes>
+        </Suspense>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }

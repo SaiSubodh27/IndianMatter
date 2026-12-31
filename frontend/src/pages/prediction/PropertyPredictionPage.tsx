@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import StructureViewer from "../../components/StructureViewer";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
   Play,
@@ -6,14 +7,12 @@ import {
   AlertCircle,
   CheckSquare,
   Square,
-  Layers,
   ArrowLeft,
   Sparkles,
   Download,
   Copy,
   Check,
   RefreshCw,
-  FileText,
   X,
   FileCheck,
 } from "lucide-react";
@@ -52,18 +51,6 @@ const numeric =
     if (typeof v === "string" && v.trim() !== "" && !isNaN(Number(v))) {
       const n = Number(v);
       return unit ? `${n.toFixed(digits)} ${unit}` : `${n.toFixed(digits)}`;
-    }
-    return "N/A";
-  };
-
-const exponential =
-  (digits: number) => (v: PropertyResult["value"], unit: string) => {
-    if (typeof v === "number" && !isNaN(v)) {
-      return unit ? `${v.toExponential(digits)} ${unit}` : `${v.toExponential(digits)}`;
-    }
-    if (typeof v === "string" && v.trim() !== "" && !isNaN(Number(v))) {
-      const n = Number(v);
-      return unit ? `${n.toExponential(digits)} ${unit}` : `${n.toExponential(digits)}`;
     }
     return "N/A";
   };
@@ -124,7 +111,7 @@ const ALL_PROPERTIES: PropertyOption[] = [
     requiresModel: "gnn",
     format: (v) => {
       if (typeof v === "boolean") {
-        return v ? "Stable (≤ 25 meV/atom)" : "Unstable (> 25 meV/atom)";
+        return v ? "Stable" : "Unstable";
       }
       if (typeof v === "string") return v;
       return "N/A";
@@ -317,9 +304,7 @@ function getPropertyValue(
   warning?: string;
 } {
   if (key === "potential_energy") {
-    const rawVal =
-      result.base_outputs?.energy_per_atom?.value ??
-      result.properties?.[key]?.value;
+    const rawVal = result.base_outputs?.energy_per_atom?.value ?? result.properties?.[key]?.value;
     const numVal =
       typeof rawVal === "number"
         ? rawVal
@@ -379,46 +364,15 @@ function getPropertyValue(
     value: prop.value,
     unit: prop.unit ?? PROPERTY_MAP[key]?.unit ?? "",
     status: prop.status,
-    warning: firstWarning,
+    warning: firstWarning || (prop.status === "estimated"
+      ? "Estimated by " + (prop.source_model || "a fallback model")
+      : undefined),
   };
 }
 
 // ---------------------------------------------------------------------------
 // 3D Crystal Viewer
 // ---------------------------------------------------------------------------
-
-declare global {
-  interface Window {
-    $3Dmol: any;
-  }
-}
-
-const THREE_DMOL_SRC = "https://3Dmol.org/build/3Dmol-min.js";
-let threeDMolLoadPromise: Promise<any> | null = null;
-
-function loadThreeDMol(): Promise<any> {
-  if (window.$3Dmol) return Promise.resolve(window.$3Dmol);
-  if (threeDMolLoadPromise) return threeDMolLoadPromise;
-
-  threeDMolLoadPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector(`script[src="${THREE_DMOL_SRC}"]`);
-    if (existing) {
-      existing.addEventListener("load", () => resolve(window.$3Dmol));
-      existing.addEventListener("error", () =>
-        reject(new Error("Failed to load 3Dmol.js")),
-      );
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = THREE_DMOL_SRC;
-    script.async = true;
-    script.onload = () => resolve(window.$3Dmol);
-    script.onerror = () => reject(new Error("Failed to load 3Dmol.js"));
-    document.body.appendChild(script);
-  });
-
-  return threeDMolLoadPromise;
-}
 
 function useCifText(file: File | null) {
   const [cifText, setCifText] = useState<string | null>(null);
@@ -429,6 +383,7 @@ function useCifText(file: File | null) {
       return;
     }
     let cancelled = false;
+    setCifText(null);
     file
       .text()
       .then((text) => {
@@ -443,82 +398,6 @@ function useCifText(file: File | null) {
   }, [file]);
 
   return cifText;
-}
-
-function StructureViewer({ cifText }: { cifText: string | null }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const viewerRef = useRef<any>(null);
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">(
-    "idle",
-  );
-
-  useEffect(() => {
-    if (!cifText || !containerRef.current) {
-      setStatus("idle");
-      return;
-    }
-
-    let cancelled = false;
-    setStatus("loading");
-
-    loadThreeDMol()
-      .then(($3Dmol) => {
-        if (cancelled || !containerRef.current) return;
-        containerRef.current.innerHTML = "";
-
-        const viewer = $3Dmol.createViewer(containerRef.current, {
-          backgroundColor: "white",
-        });
-        viewerRef.current = viewer;
-
-        viewer.addModel(cifText, "cif");
-        viewer.setStyle(
-          {},
-          { sphere: { scale: 0.28 }, stick: { radius: 0.1 } },
-        );
-        try {
-          viewer.addUnitCell();
-        } catch {
-          // Some CIFs may lack unit cell parameters
-        }
-        viewer.zoomTo();
-        viewer.render();
-
-        setStatus("ready");
-      })
-      .catch(() => {
-        if (!cancelled) setStatus("error");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [cifText]);
-
-  if (!cifText) {
-    return (
-      <div className="flex flex-col items-center justify-center p-8 text-center text-xs text-[#8C929C] space-y-2">
-        <Layers size={32} className="text-[#8C929C]/40" />
-        <p>No crystallographic structure loaded.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-full h-full relative">
-      <div ref={containerRef} className="w-full h-full" />
-      {status === "loading" && (
-        <div className="absolute inset-0 flex items-center justify-center text-xs text-[#6C737E] bg-white/70">
-          Loading 3D unit cell viewer…
-        </div>
-      )}
-      {status === "error" && (
-        <div className="absolute inset-0 flex items-center justify-center text-xs text-red-600 bg-white/90 px-4 text-center">
-          Unable to render 3D viewer. The structure file can still be downloaded.
-        </div>
-      )}
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -547,56 +426,37 @@ export default function PropertyPredictionPage() {
   // MongoDB Real-Time Material Lookup State
   const [lookupResult, setLookupResult] = useState<MaterialLookupResponse | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
-  const lookupTimeoutRef = useRef<any>(null);
-
   // Real-time lookup as user types material formula or ID
   useEffect(() => {
     const trimmed = materialName.trim();
-    if (trimmed.length < 2) {
-      setLookupResult(null);
+    setLookupResult(null);
+    if (trimmed.length < 2 || file) {
       setIsLookingUp(false);
       return;
     }
 
-    if (lookupTimeoutRef.current) {
-      clearTimeout(lookupTimeoutRef.current);
-    }
-
     setIsLookingUp(true);
-    lookupTimeoutRef.current = setTimeout(async () => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
       try {
         const res = await lookupMaterialInDatabase(trimmed);
-        if (res.found) {
-          setLookupResult(res);
-          // If structure CIF is stored with the material, load it into file state automatically
-          if (res.has_cif && res.cif_content && !file) {
-            const autoFile = new File(
-              [res.cif_content],
-              `${(res.formula || res.material_id || "structure").replace(/\s+/g, "_")}.cif`,
-              { type: "chemical/x-cif" }
-            );
-            setFile(autoFile);
-            setCifSource("uploaded");
-          }
-        } else {
-          setLookupResult(null);
-        }
-      } catch (e) {
-        // Silently skip if lookup fails
-        setLookupResult(null);
+        if (!cancelled && res.found) setLookupResult(res);
+      } catch {
+        if (!cancelled) setLookupResult(null);
       } finally {
-        setIsLookingUp(false);
+        if (!cancelled) setIsLookingUp(false);
       }
     }, 320);
 
     return () => {
-      if (lookupTimeoutRef.current) clearTimeout(lookupTimeoutRef.current);
+      cancelled = true;
+      clearTimeout(timer);
     };
-  }, [materialName]);
+  }, [materialName, file]);
 
   const hasComputedValues = (res: MaterialLookupResponse | null): boolean => {
     if (!res) return false;
-    if (res.full_prediction) return true;
+    if (res.full_prediction?.properties && res.full_prediction.material_metadata) return true;
     const m = res.metrics;
     if (!m) return false;
     return (
@@ -605,7 +465,9 @@ export default function PropertyPredictionPage() {
       m.ehull_eV_per_atom != null ||
       m.formation_energy_eV_atom != null ||
       m.band_gap_eV != null ||
-      m.ionic_conductivity_S_cm != null
+      m.ionic_conductivity_S_cm != null ||
+      m.is_stable != null ||
+      m.youngs_modulus_GPa != null
     );
   };
 
@@ -617,10 +479,10 @@ export default function PropertyPredictionPage() {
         { type: "chemical/x-cif" }
       );
       setFile(autoFile);
-      setCifSource("uploaded");
+      setCifSource("generated");
     }
 
-    if (lookup.full_prediction) {
+    if (lookup.full_prediction?.properties && lookup.full_prediction.material_metadata) {
       const res = { ...lookup.full_prediction, cached_from_db: true };
       setResult(res);
       setViewMode("results");
@@ -630,20 +492,15 @@ export default function PropertyPredictionPage() {
     const m = lookup.metrics || {};
     const constructed: DirectPredictionResponse = {
       status: "success",
+      cached_from_db: true,
       material_metadata: {
         formula: lookup.formula || materialName,
         volume_A3: lookup.metadata?.volume_A3 || 0,
         density_g_cm3: lookup.metadata?.density_g_cm3 || 0,
         num_sites: lookup.metadata?.num_sites || 0,
       },
-      model_used: lookup.source || "MongoDB Database",
-      base_outputs: {
-        energy_per_atom: {
-          value: m.formation_energy_eV_atom ?? -2.5,
-          unit: "eV/atom",
-          status: m.formation_energy_eV_atom != null ? "calculated" : "unavailable",
-        },
-      },
+      model_used: lookup.source || "Stored prediction",
+      base_outputs: {},
       properties: {
         bulk_modulus: {
           property_key: "bulk_modulus",
@@ -670,7 +527,7 @@ export default function PropertyPredictionPage() {
           value: m.ehull_eV_per_atom ?? null,
           unit: "eV/atom",
           status: m.ehull_eV_per_atom != null ? "calculated" : "unavailable",
-          source_model: "CHGNet / Convex Hull",
+          source_model: lookup.source,
         },
         is_stable: {
           property_key: "is_stable",
@@ -695,12 +552,11 @@ export default function PropertyPredictionPage() {
           value: m.ionic_conductivity_S_cm ?? null,
           unit: "S/cm",
           status: m.ionic_conductivity_S_cm != null ? "calculated" : "unavailable",
-          source_model: "IonCast",
+          source_model: lookup.source,
         },
       },
     };
 
-    (constructed as any).cached_from_db = true;
     setResult(constructed);
     setViewMode("results");
   };
@@ -717,9 +573,7 @@ export default function PropertyPredictionPage() {
           { type: "chemical/x-cif" }
         );
         setFile(activeFile);
-        setCifSource("uploaded");
-      } else if (file) {
-        activeFile = file;
+        setCifSource("generated");
       } else {
         activeFile = await generateCifFromFormula(lookup.formula || materialName.trim());
       }
@@ -731,8 +585,8 @@ export default function PropertyPredictionPage() {
       const res = await predictFromCifFile(activeFile, selectedKeys, 298.15, true);
       setResult(res);
       setViewMode("results");
-    } catch (err: any) {
-      setError(err?.message || "Execution of AI models failed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Execution of AI models failed.");
     } finally {
       setLoading(false);
       setLoadingStage("");
@@ -758,6 +612,15 @@ export default function PropertyPredictionPage() {
   }, [location.state]);
 
   const cifText = useCifText(file);
+
+  const updateMaterialName = (name: string) => {
+    setMaterialName(name);
+    setLookupResult(null);
+    if (cifSource === "generated") {
+      setFile(null);
+      setCifSource(null);
+    }
+  };
 
   const toggleProperty = (key: string) => {
     setSelectedKeys((prev) =>
@@ -857,8 +720,8 @@ export default function PropertyPredictionPage() {
     setError(null);
     try {
       await generateCifFromFormula(materialName.trim());
-    } catch (err: any) {
-      setError(err.message || "Failed to generate CIF.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate CIF.");
     } finally {
       setLoadingStage("");
     }
@@ -869,7 +732,9 @@ export default function PropertyPredictionPage() {
       <DedicatedResultsPage
         result={result}
         cifText={cifText}
-        selectedKeys={selectedKeys}
+        selectedKeys={result.cached_from_db
+          ? [...new Set([...selectedKeys, ...Object.keys(result.properties)])]
+          : selectedKeys}
         materialName={materialName}
         cifSource={cifSource}
         onBack={() => setViewMode("predict")}
@@ -941,7 +806,8 @@ export default function PropertyPredictionPage() {
               <input
                 type="text"
                 value={materialName}
-                onChange={(e) => setMaterialName(e.target.value)}
+                disabled={generatingCif || loading}
+                onChange={(e) => updateMaterialName(e.target.value)}
                 placeholder="e.g. LiCoO2, Fe2O3, Na3Zr2Si2PO12, LFP, NMC"
                 className="flex-1 bg-[#FAF4EE]/60 border border-[#E9DFD4] rounded-xl px-4 py-3 text-sm font-mono text-[#1E2227] outline-none focus:border-accent transition-colors"
               />
@@ -1124,7 +990,8 @@ export default function PropertyPredictionPage() {
                 <button
                   key={sym}
                   type="button"
-                  onClick={() => setMaterialName(sym)}
+                  disabled={loading || generatingCif}
+                  onClick={() => updateMaterialName(sym)}
                   className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-medium bg-[#FAF4EE] text-[#5F6771] hover:bg-[#F2E7DC] hover:text-[#1E2227] border border-[#EFE5DC] transition-colors"
                 >
                   {sym}
@@ -1150,6 +1017,8 @@ export default function PropertyPredictionPage() {
               file={file}
               cifSource={cifSource}
               onChange={(newFile) => {
+                if (loading || generatingCif) return;
+                setLookupResult(null);
                 setFile(newFile);
                 setCifSource(newFile ? "uploaded" : null);
               }}
@@ -1271,7 +1140,7 @@ function DedicatedResultsPage({
         </button>
 
         <div className="flex items-center gap-3">
-          {(result as any)?.cached_from_db && (
+          {result?.cached_from_db && (
             <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
               ⚡ Loaded from MongoDB Cache
             </span>

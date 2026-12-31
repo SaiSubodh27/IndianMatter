@@ -122,7 +122,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const [activeIndex, setActiveIndex] = useState(0);
   const [isScrolling, setIsScrolling] = useState(false);
-  const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const scrollTimeoutRef = useRef<number | null>(null);
   
   // For CIF Generation section state
   const [cifTab, setCifTab] = useState<"formula" | "existing">("formula");
@@ -277,9 +277,9 @@ export default function DashboardPage() {
 
 function renderCardContent(
   id: string, 
-  cifTab: string, setCifTab: any, 
-  cifFormula: string, setCifFormula: any, 
-  cifType: string, setCifType: any
+  cifTab: "formula" | "existing", setCifTab: (tab: "formula" | "existing") => void,
+  cifFormula: string, setCifFormula: (formula: string) => void,
+  cifType: string, setCifType: (type: string) => void
 ) {
   if (id === "dft") {
     return (
@@ -315,7 +315,7 @@ function renderCardContent(
         <div className="space-y-4">
           <span className="text-sm font-bold text-[#1A1A1A] block">Input / Generate</span>
           <div className="flex border-b border-[#EBEBEB] text-xs gap-1">
-            {("formula existing".split(" ")).map((tab) => (
+            {(["formula", "existing"] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setCifTab(tab)}

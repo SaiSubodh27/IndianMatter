@@ -1,3 +1,4 @@
+import { getAccessToken } from "./session";
 import { API_BASE_URL, ApiError } from "./api";
 
 // ==========================================
@@ -70,7 +71,7 @@ export interface PropertyResult {
   property_key: string;
   property_name?: string;
   category?: string;
-  value: number | string | number[][] | number[][][][] | null;
+  value: number | string | boolean | number[][] | number[][][][] | null;
   unit: string;
   source_model?: string;
   calculation_method?: string;
@@ -95,6 +96,7 @@ export interface BaseOutputResult {
 }
 
 export interface DirectPredictionResponse {
+  cached_from_db?: boolean;
   status: string;
   material_metadata: MaterialMetadata;
   model_used: string;
@@ -107,7 +109,7 @@ export interface DirectPredictionResponse {
 // ==========================================
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = localStorage.getItem("accessToken");
+  const token = getAccessToken();
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
@@ -284,12 +286,25 @@ export interface BatchStatusResponse {
   error?: string | null;
 }
 
+export interface BatchResult {
+  [key: string]: number | string | boolean | null | undefined;
+  filename: string;
+  formula: string;
+  status: string;
+  error_message?: string;
+  crystal_system?: string;
+  electronic_state?: string;
+  model_source?: string;
+  stability_status?: string;
+  ehull_eV_per_atom?: number | null;
+}
+
 export interface BatchResultsResponse {
   job_id: string;
   status: string;
   total: number;
   completed: number;
-  results: Array<Record<string, any>>;
+  results: BatchResult[];
   summary: {
     total: number;
     successful: number;
@@ -417,7 +432,7 @@ export interface CrystalFormerPredictResponse {
   cif_string?: string;
   metadata?: Record<string, unknown>;
   core_properties: {
-    formation_energy_eV_atom: number;
+    formation_energy_eV_atom: number | null;
     band_gap_eV: number;
     bulk_modulus_GPa: number;
     shear_modulus_GPa: number;
@@ -545,8 +560,14 @@ export async function fetchDatabaseRecords(
   return request<DatabaseRecordsResponse>(`/api/calculations/database/records?${params.toString()}`);
 }
 
-export async function fetchDatabaseRecordDetail(recordId: string): Promise<Record<string, any>> {
-  return request<Record<string, any>>(`/api/calculations/database/records/${encodeURIComponent(recordId)}`);
+export interface DatabaseRecordDetail {
+  [key: string]: unknown;
+  formula?: string;
+  cif_content?: string | null;
+}
+
+export async function fetchDatabaseRecordDetail(recordId: string): Promise<DatabaseRecordDetail> {
+  return request<DatabaseRecordDetail>(`/api/calculations/database/records/${encodeURIComponent(recordId)}`);
 }
 
 export async function deleteDatabaseRecord(recordId: string): Promise<{ status: string; message: string }> {

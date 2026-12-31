@@ -41,8 +41,9 @@ def test_fictitious_element_fails_s2_with_e201():
     assert steps["S2_recognition"]["code"] == ErrorCode.E201.value
 
 
-def test_successful_db_hit_all_steps_ok_with_timings():
+def test_successful_db_hit_all_steps_ok_with_timings(monkeypatch):
     """Mocked external DB hit -> every recorded step is ok and has ms > 0."""
+    monkeypatch.setenv("CIF_CACHE", "off")
     nacl = Structure.from_spacegroup(
         "Fm-3m", Lattice.cubic(5.64), ["Na", "Cl"], [[0, 0, 0], [0.5, 0.5, 0.5]]
     )

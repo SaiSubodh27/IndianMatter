@@ -1,17 +1,16 @@
-#!/usr/bin/env python3
-"""
-Test runner using Python unittest framework for backend prediction pipeline.
-"""
-import unittest
-import sys
+"""Run the offline application and CIF validation suites from any working directory."""
 import os
+from pathlib import Path
+import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
 
 if __name__ == "__main__":
-    test_dir = os.path.join(os.path.dirname(__file__), "..", "backend", "tests")
-    loader = unittest.TestLoader()
-    suite = loader.discover(test_dir, pattern="test_*.py")
-    runner = unittest.TextTestRunner(verbosity=2)
-    result = runner.run(suite)
-    sys.exit(0 if result.wasSuccessful() else 1)
+    os.chdir(ROOT)
+    sys.path.insert(0, str(ROOT))
+    os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+    os.environ["MONGO_URL"] = "invalid://offline"
+    sys.exit(pytest.main(["tests", "scripts/validation/tests", *sys.argv[1:]]))

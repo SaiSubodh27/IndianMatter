@@ -161,11 +161,9 @@ def load_models():
     global expected_cols_base, expected_cols_a, expected_cols_corrector
     global LOG_A_MODEL_IS_CONSTANT
 
-    models_dir = resolve_pretrained_models_dir("v5_base_models.pkl")
-
-    print(f"\n[model_service] Loading ML models from: {models_dir}")
-
     try:
+        models_dir = resolve_pretrained_models_dir("v5_base_models.pkl")
+        print(f"\n[model_service] Loading ML models from: {models_dir}")
         v5_base_models = joblib.load(os.path.join(models_dir, "v5_base_models.pkl"))
         print(f"  OK v5_base_models loaded  ({len(v5_base_models)} base learners: {list(v5_base_models.keys())})")
         v5_mlp_models = joblib.load(os.path.join(models_dir, "v5_mlp_models.pkl"))

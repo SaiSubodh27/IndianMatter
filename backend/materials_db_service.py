@@ -27,6 +27,12 @@ try:
             predictions_collection.create_index("formula")
             predictions_collection.create_index("reduced_formula")
             predictions_collection.create_index("cif_hash")
+            predictions_collection.create_index(
+                [("cif_hash", 1), ("temperature_k", 1), ("prediction_kind", 1),
+                 ("formula", 1), ("property_keys", 1)],
+                partialFilterExpression={"prediction_kind": {"$exists": True}},
+                unique=True,
+            )
             predictions_collection.create_index("created_at")
         except Exception as idx_err:
             log.warning(f"Failed to create indexes on material_predictions: {idx_err}")
@@ -59,7 +65,7 @@ def compute_cif_hash(cif_text: str) -> str:
     """Generates a SHA-256 hash of normalized CIF content."""
     if not cif_text:
         return ""
-    normalized = "".join(cif_text.split())
+    normalized = cif_text.replace("\r\n", "\n").replace("\r", "\n")
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
@@ -75,42 +81,39 @@ def normalize_formula(formula: str) -> str:
 def get_cached_prediction(
     formula: Optional[str] = None,
     reduced_formula: Optional[str] = None,
-    cif_text: Optional[str] = None
+    cif_text: Optional[str] = None,
+    *,
+    temperature_k: Optional[float] = None,
+    prediction_kind: Optional[str] = None,
+    property_keys: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """
-    Looks up MongoDB for an existing prediction calculation.
-    Matches primarily by CIF hash (exact structure match), or by normalized formula.
-    """
+    """Formula lookup is for browsing. Uploaded structures require an exact CIF match."""
     if predictions_collection is None:
         return None
 
     try:
-        query_conditions = []
+        if cif_text is not None:
+            if not cif_text.strip():
+                return None
+            query = {"cif_hash": compute_cif_hash(cif_text)}
+        else:
+            names = {normalize_formula(name) for name in (formula, reduced_formula) if name}
+            names.discard("")
+            if not names:
+                return None
+            if prediction_kind == "formula":
+                query = {"formula": normalize_formula(formula)}
+            else:
+                query = {"$or": [{field: name} for name in names for field in ("formula", "reduced_formula")]}
 
-        if cif_text and cif_text.strip():
-            chash = compute_cif_hash(cif_text)
-            if chash:
-                query_conditions.append({"cif_hash": chash})
+        if temperature_k is not None:
+            query["temperature_k"] = temperature_k
+        if prediction_kind:
+            query["prediction_kind"] = prediction_kind
+        if property_keys is not None:
+            query["property_keys"] = ",".join(sorted(set(property_keys)))
 
-        clean_formula = normalize_formula(formula) if formula else None
-        clean_reduced = normalize_formula(reduced_formula) if reduced_formula else None
-
-        if clean_reduced:
-            query_conditions.append({"reduced_formula": clean_reduced})
-            query_conditions.append({"formula": clean_reduced})
-
-        if clean_formula:
-            query_conditions.append({"formula": clean_formula})
-            query_conditions.append({"reduced_formula": clean_formula})
-
-        if not query_conditions:
-            return None
-
-        # Find the most recently updated matching prediction
-        doc = predictions_collection.find_one(
-            {"$or": query_conditions},
-            sort=[("updated_at", -1)]
-        )
+        doc = predictions_collection.find_one(query, sort=[("updated_at", -1)])
 
         if doc:
             doc["_id"] = str(doc["_id"])
@@ -131,11 +134,13 @@ def save_material_prediction(
     cif_text: Optional[str] = None,
     filename: Optional[str] = None,
     source: str = "CrystalFormer",
-    temperature_k: float = 298.15
+    temperature_k: float = 298.15,
+    prediction_kind: str = "batch",
+    property_keys: Optional[List[str]] = None,
 ) -> Optional[str]:
     """
     Saves or updates a material prediction in the MongoDB `material_predictions` collection.
-    Upserts by reduced_formula or formula so duplicates are updated rather than multiplied.
+    Keep different structures, prediction types and temperatures separate.
     """
     if predictions_collection is None:
         return None
@@ -188,6 +193,7 @@ def save_material_prediction(
         stability_status = _get_first(["stability_status"], fallback="Unknown")
         conductivity_e = _get_first(["electronic_conductivity_S_cm", "electronic_conductivity"])
         conductivity_i = _get_first(["ionic_conductivity_S_cm", "ionic_conductivity"])
+        activation_energy = _get_first(["activation_energy_eV", "activation_energy", "ionic_conductivity_activation_energy"])
 
         # Structural metadata
         meta = full_payload.get("material_metadata", {})
@@ -228,35 +234,31 @@ def save_material_prediction(
                 "stability_status": stability_status,
                 "electronic_conductivity_S_cm": conductivity_e,
                 "ionic_conductivity_S_cm": conductivity_i,
+                "activation_energy_eV": activation_energy,
             },
             "cif_content": cif_text if cif_text and len(cif_text) < 100000 else None,
             "full_prediction_payload": _clean_for_mongo(full_payload),
             "updated_at": now
         }
 
-        # Query condition for upsert
-        filter_q = {"$or": [
-            {"reduced_formula": clean_reduced},
-            {"formula": clean_formula}
-        ]}
-        if c_hash:
-            filter_q = {"$or": [
-                {"cif_hash": c_hash},
-                {"reduced_formula": clean_reduced}
-            ]}
-
-        existing = predictions_collection.find_one(filter_q)
-        if existing:
-            document["created_at"] = existing.get("created_at", now)
-            predictions_collection.update_one({"_id": existing["_id"]}, {"$set": document})
-            doc_id = str(existing["_id"])
-            log.info(f"[MongoDB UPDATED] Material '{clean_formula}' updated in DB (ID: {doc_id})")
-        else:
-            document["created_at"] = now
-            result = predictions_collection.insert_one(document)
-            doc_id = str(result.inserted_id)
-            log.info(f"[MongoDB INSERTED] Material '{clean_formula}' saved to DB (ID: {doc_id})")
-
+        # The cache identity must match the inputs used by the prediction route.
+        identity = {
+            "cif_hash": c_hash,
+            "prediction_kind": prediction_kind,
+            "temperature_k": temperature_k,
+            "property_keys": ",".join(sorted(set(property_keys or []))),
+        }
+        if not c_hash or prediction_kind == "formula":
+            identity["formula"] = clean_formula
+        document.update(identity)
+        saved = predictions_collection.find_one_and_update(
+            identity,
+            {"$set": document, "$setOnInsert": {"created_at": now}},
+            upsert=True,
+            return_document=True,
+            projection={"_id": 1},
+        )
+        doc_id = str(saved["_id"])
         return doc_id
     except Exception as e:
         log.warning(f"Failed to save material prediction to MongoDB: {e}")

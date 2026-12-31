@@ -9,7 +9,6 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
-  Upload,
   X,
 } from "lucide-react";
 import StructureViewer from "../../components/StructureViewer";
@@ -128,9 +127,6 @@ export default function StructureVizPage() {
     }
     : current.lattice;
   const formula = parsedStructure?.formula ?? current.formula;
-  const source = parsedStructure
-    ? "Uploaded CIF · local structure"
-    : `IndianMatter library · ${current.id}`;
   const composition = useMemo(
     () => Array.from(new Set(atoms.map((atom) => atom.species))),
     [atoms],

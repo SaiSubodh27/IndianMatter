@@ -1,3 +1,4 @@
+import { getAccessToken } from "./session";
 // Centralised access to the IndianMatter backend.
 
 const RAW_BASE =
@@ -86,7 +87,7 @@ async function requestJson(
   timeoutMs: number,
   externalSignal?: AbortSignal,
 ): Promise<unknown> {
-  const token = localStorage.getItem("accessToken");
+  const token = getAccessToken();
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const controller = new AbortController();

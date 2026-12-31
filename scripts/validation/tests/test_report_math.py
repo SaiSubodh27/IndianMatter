@@ -92,5 +92,10 @@ check("family n_cases", fam[0]["n_cases"], 1)
 # --- recognition statuses ---------------------------------------------------
 rec_cases = [dict(case_id="R01", input_text="LLZO",
                   expected_behaviour="resolve to Li7La3Zr2O12")]
-print("\n%d failure(s)" % len(failures))
-sys.exit(1 if failures else 0)
+def test_report_math():
+    assert not failures, failures
+
+
+if __name__ == "__main__":
+    print("\n%d failure(s)" % len(failures))
+    sys.exit(1 if failures else 0)

@@ -302,8 +302,10 @@ def run_pipeline(
             "sg": query.space_group,
             "max_iter": max_iterations,
             "samples": samples_per_iteration,
-            # an explicit seed must not share cache entries with other seeds
-            # (None keeps the legacy key so existing cache entries still hit)
+            "ordered_output": ordered_output,
+            "n_configs": n_configs,
+            "polymorph_policy": polymorph_policy,
+            "mace_model_path": str(mace_model_path) if mace_model_path else None,
             **({"seed": seed} if seed is not None else {}),
         },
     )
@@ -343,8 +345,15 @@ def run_pipeline(
             final_space_group=cached.get("final_space_group"),
             energy=cached.get("energy"),
             max_force=cached.get("max_force"),
+            relaxation_status=cached.get("relaxation_status"),
+            is_ordered=cached.get("is_ordered"),
+            representation=cached.get("representation"),
+            vca_cif_string=cached.get("vca_cif_string"),
+            enumerated_configs=cached.get("enumerated_configs"),
+            validation_report=cached.get("validation_report"),
+            default_choice_reason=cached.get("default_choice_reason"),
         )
-    if not disable_db_search:
+    if not disable_db_search and not representation:
         trace.record(
             "S5_cache", "ok",
             ms=(time.perf_counter() - _t) * 1000,

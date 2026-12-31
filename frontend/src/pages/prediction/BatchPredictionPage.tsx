@@ -29,10 +29,11 @@ import {
   getBatchJobResults,
   getBatchCsvDownloadUrl,
   BatchPropertyOption,
+  BatchResult,
 } from "../../lib/materialsPredictionApi";
 
 // Formatting helper for numbers
-function formatValue(key: string, value: any): string {
+function formatValue(key: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "number") {
     if (key.includes("conductivity_S_cm")) {
@@ -104,14 +105,12 @@ export default function BatchPredictionPage() {
   const [totalFiles, setTotalFiles] = useState(0);
   const [completedCount, setCompletedCount] = useState(0);
 
-  const [results, setResults] = useState<Array<Record<string, any>>>([]);
+  const [results, setResults] = useState<BatchResult[]>([]);
   const [summary, setSummary] = useState<{ total?: number; successful?: number; warnings?: number; failed?: number }>({});
   const [searchTerm, setSearchTerm] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pollTimerRef = useRef<number | null>(null);
-
   // Load properties metadata on mount
   useEffect(() => {
     fetchBatchProperties()
@@ -127,32 +126,46 @@ export default function BatchPredictionPage() {
   useEffect(() => {
     if (!jobId || jobStatus !== "processing") return;
 
-    pollTimerRef.current = window.setInterval(async () => {
+    let cancelled = false;
+    let timer: number;
+    let errors = 0;
+    const poll = async () => {
       try {
         const statusData = await getBatchJobStatus(jobId);
+        if (cancelled) return;
         setProgress(statusData.progress);
         setCurrentFile(statusData.current_file || "");
         setCompletedCount(statusData.completed);
         setTotalFiles(statusData.total);
 
         if (statusData.status === "completed") {
-          setJobStatus("completed");
-          if (pollTimerRef.current) clearInterval(pollTimerRef.current);
           const fullResults = await getBatchJobResults(jobId);
-          setResults(fullResults.results || []);
-          setSummary(fullResults.summary || {});
-        } else if (statusData.status === "failed") {
-          setJobStatus("failed");
-          setError(statusData.error || "Batch prediction process failed on backend.");
-          if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+          if (cancelled) return;
+          setResults(fullResults.results);
+          setSummary(fullResults.summary);
+          setJobStatus("completed");
+          return;
         }
-      } catch (pollErr: any) {
-        console.error("Polling error:", pollErr);
+        if (statusData.status === "failed") {
+          setJobStatus("failed");
+          setError(statusData.error || "Batch prediction failed.");
+          return;
+        }
+        errors = 0;
+      } catch (error) {
+        if (cancelled) return;
+        if (++errors >= 3) {
+          setJobStatus("failed");
+          setError(error instanceof Error ? error.message : "Could not retrieve batch results.");
+          return;
+        }
       }
-    }, 1000);
-
+      timer = window.setTimeout(poll, 1000);
+    };
+    timer = window.setTimeout(poll, 1000);
     return () => {
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      cancelled = true;
+      clearTimeout(timer);
     };
   }, [jobId, jobStatus]);
 
@@ -204,8 +217,8 @@ export default function BatchPredictionPage() {
         (item) => new File([item.content], item.filename, { type: "chemical/x-cif" })
       );
       setFiles(sampleFiles);
-    } catch (err: any) {
-      setError(err?.message || "Failed to load sample CIFs.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load sample CIFs.");
     } finally {
       setSampleLoading(false);
     }
@@ -260,6 +273,7 @@ export default function BatchPredictionPage() {
     }
 
     setError(null);
+    setJobId(null);
     setJobStatus("processing");
     setProgress(0);
     setCompletedCount(0);
@@ -271,28 +285,29 @@ export default function BatchPredictionPage() {
       setJobId(response.job_id);
       setTotalFiles(response.total);
       setCurrentFile("Initializing batch...");
-    } catch (err: any) {
+    } catch (err) {
       setJobStatus("failed");
-      setError(err?.message || "Failed to start batch prediction.");
+      setError(err instanceof Error ? err.message : "Failed to start batch prediction.");
     }
   };
 
-  // Direct CSV trigger
-  const handleDownloadCsv = () => {
-    if (jobId) {
-      const downloadUrl = getBatchCsvDownloadUrl(jobId);
-      window.open(downloadUrl, "_blank");
-    } else if (results.length > 0) {
-      // Fallback in-browser CSV generation if needed
-      const headers = Object.keys(results[0]).join(",");
-      const rows = results.map((r) => Object.values(r).map((v) => `"${String(v ?? "")}"`).join(",")).join("\n");
-      const blob = new Blob([`${headers}\n${rows}`], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "batch_prediction_results.csv";
-      a.click();
-      URL.revokeObjectURL(url);
+  const handleDownloadCsv = async () => {
+    if (!jobId || jobStatus !== "completed") return;
+    setError(null);
+    try {
+      const response = await fetch(getBatchCsvDownloadUrl(jobId));
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.detail || "Could not download the batch CSV.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "batch_prediction_results.csv";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Unable to download results.");
     }
   };
 
@@ -684,7 +699,7 @@ export default function BatchPredictionPage() {
                 <CheckCircle2 size={20} className="text-[#1E7B34]" /> Batch Prediction Results
               </h2>
               <p className="text-xs text-[#6C737E] mt-0.5">
-                Successfully processed {results.length} crystal structures. All predicted values are verified via surrogate ML models.
+                Processed {results.length} files. Check each row for estimates and missing results.
               </p>
             </div>
 
@@ -978,7 +993,7 @@ export default function BatchPredictionPage() {
                       <td className="py-3 px-4">
                         <div className="flex flex-col gap-1 items-start">
                           <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#FAF4EE] border border-[#E9DFD4] text-[#5F6771]">
-                            {row.model_source || "CrystalFormer"}
+                            {row.model_source || "—"}
                           </span>
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold ${
@@ -991,6 +1006,9 @@ export default function BatchPredictionPage() {
                           >
                             {row.status === "success" ? "Success" : row.status === "warning" ? "Warning" : "Failed"}
                           </span>
+                          {row.error_message && (
+                            <span className="text-xs text-red-800 max-w-64 whitespace-normal">{row.error_message}</span>
+                          )}
                         </div>
                       </td>
                     </tr>

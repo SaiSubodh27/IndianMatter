@@ -1,21 +1,11 @@
-import os
-import math
-import joblib
-import warnings
-import pandas as pd
-import numpy as np
+from tempfile import TemporaryDirectory
+from pathlib import Path
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
-from pymatgen.core import Structure
-from pydantic import BaseModel
-from model_paths import resolve_pretrained_models_dir
-
-warnings.filterwarnings('ignore')
 
 # Router tag groups it under Calculations when included in calculator_router.pyW
 router = APIRouter(tags=["Calculations"])
 
-MODELS_BASE = resolve_pretrained_models_dir("v5_base_models.pkl")
-
+IONIC_MODELS = None
 try:
     try:
         from predict_ionic_conductivity import load_models
@@ -32,52 +22,50 @@ def predict_conductivity_from_path(file_path: str, temperature: float):
     if not MODELS_LOADED:
         raise Exception("Prediction models are not loaded on the server.")
 
-    import pathlib
     try:
         from predict_ionic_conductivity import predict_one, AlignOpts
     except ImportError:
         from backend.predict_ionic_conductivity import predict_one, AlignOpts
         
     opts = AlignOpts(strict=False)
-    pred = predict_one(pathlib.Path(file_path), temperature, IONIC_MODELS, apply_corrector=True, opts=opts)
+    pred = predict_one(Path(file_path), temperature, IONIC_MODELS, apply_corrector=True, opts=opts)
     
     mat = pred["material"]
     cond = pred["conductivity"]
     m_out = pred["model_outputs"]
     corr = cond.get("corrected") or {}
     
+    conductivity = corr.get("corrected_conductivity_S_per_cm")
+    if conductivity is None:
+        conductivity = cond.get("base_conductivity_S_per_cm")
+    if conductivity is None or m_out.get("Ea_eV") is None:
+        raise HTTPException(status_code=503, detail="Ionic transport results unavailable.")
+
     return {
         "status": "success",
         "formula": mat.get("formula", ""),
         "space_group": mat.get("space_group", "Unknown"),
         "volume": float(mat.get("volume_A3", 0.0)),
         "density": float(mat.get("density_g_cm3", 0.0)),
-        "ea": float(m_out.get("Ea_eV", 0.0)),
-        "conductivity": float(corr.get("corrected_conductivity_S_per_cm", cond.get("base_conductivity_S_per_cm", 0.0))),
+        "ea": float(m_out["Ea_eV"]),
+        "conductivity": float(conductivity),
         "temp": float(temperature)
     }
 
 @router.post("/ionic-conductivity")
 async def predict_conductivity(
     file: UploadFile = File(...),
-    temperature: float = Form(298.15)
+    temperature: float = Form(298.15, gt=0, allow_inf_nan=False)
 ):
-    if not file.filename.endswith('.cif'):
+    if not file.filename or not file.filename.lower().endswith(".cif"):
         raise HTTPException(status_code=400, detail="Only .cif files are supported.")
+    if not MODELS_LOADED:
+        raise HTTPException(status_code=503, detail="Ionic transport models are unavailable.")
 
-    temp_path = f"temp_{file.filename}"
-    try:
-        content = await file.read()
-        with open(temp_path, "wb") as f:
-            f.write(content)
-            
-        result = predict_conductivity_from_path(temp_path, temperature)
-        
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
-            
-        return result
-    except Exception as e:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
-        raise HTTPException(status_code=500, detail=str(e))
+    # Give simultaneous uploads independent paths, and close before reopening on Windows.
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "structure.cif"
+        with path.open("wb") as temp:
+            while chunk := await file.read(1024 * 1024):
+                temp.write(chunk)
+        return predict_conductivity_from_path(str(path), temperature)

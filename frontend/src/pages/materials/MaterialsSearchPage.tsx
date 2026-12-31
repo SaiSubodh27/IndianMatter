@@ -97,9 +97,9 @@ const COLUMNS: ColumnDef[] = [
     label: "Ionic Cond. (mS/cm)",
     type: "number",
     accessor: (m) =>
-      num((m as any)["Ionic Conductivity (mS/cm)"] ?? (m as any).ionic_conductivity),
+      num(m["Ionic Conductivity (mS/cm)"] ?? m.ionic_conductivity),
     format: (m) => {
-      const v = num((m as any)["Ionic Conductivity (mS/cm)"] ?? (m as any).ionic_conductivity);
+      const v = num(m["Ionic Conductivity (mS/cm)"] ?? m.ionic_conductivity);
       return v === null ? "N/A" : v.toExponential(2);
     },
     colorScale: "goodHigh", // Higher = better conductor
@@ -108,9 +108,9 @@ const COLUMNS: ColumnDef[] = [
     key: "activation_energy",
     label: "Activation Energy (eV)",
     type: "number",
-    accessor: (m) => num((m as any)["Activation Energy Ea (eV)"] ?? (m as any).activation_energy),
+    accessor: (m) => num(m["Activation Energy Ea (eV)"] ?? m.activation_energy),
     format: (m) => {
-      const v = num((m as any)["Activation Energy Ea (eV)"] ?? (m as any).activation_energy);
+      const v = num(m["Activation Energy Ea (eV)"] ?? m.activation_energy);
       return v === null ? "N/A" : v.toFixed(2);
     },
     colorScale: "goodLow", // Lower Ea = faster ion diffusion
@@ -119,9 +119,9 @@ const COLUMNS: ColumnDef[] = [
     key: "migration_barrier",
     label: "Migration Barrier (eV)",
     type: "number",
-    accessor: (m) => num((m as any)["Migration Barrier (eV)"] ?? (m as any).migration_barrier),
+    accessor: (m) => num(m["Migration Barrier (eV)"] ?? m.migration_barrier),
     format: (m) => {
-      const v = num((m as any)["Migration Barrier (eV)"] ?? (m as any).migration_barrier);
+      const v = num(m["Migration Barrier (eV)"] ?? m.migration_barrier);
       return v === null ? "N/A" : v.toFixed(2);
     },
     colorScale: "goodLow",

@@ -38,6 +38,7 @@ Known limits (be honest when using these numbers):
 from __future__ import annotations
 
 from fractions import Fraction  # noqa: F401  (kept for API parity with doc)
+from functools import lru_cache
 from itertools import combinations
 from math import comb
 
@@ -129,26 +130,53 @@ def ewald_monte_carlo(supercell: Structure, host: str, dopant: str, n: int,
                       steps=2000, T0=2.0, T1=0.05, seed=0):
     """Metropolis swap MC on Ewald energy. supercell must carry oxidation states."""
     rng = np.random.default_rng(seed)
-    host_sites = [i for i, s in enumerate(supercell) if s.specie.element.symbol == host]
-    state = list(rng.choice(host_sites, size=n, replace=False))
+    # The caller may already have decorated the input. Reassign the entire
+    # substitution pool so that every candidate has exactly n dopants.
+    sites = [i for i, site in enumerate(supercell) if site.specie.symbol in (host, dopant)]
+    if not sites or not 0 <= n <= len(sites):
+        raise ValueError(f"Cannot place {n} dopants on {len(sites)} sites")
+    charges = {supercell[i].specie.oxi_state for i in sites if supercell[i].specie.symbol == host}
+    if not charges and n == len(sites):
+        unchanged = supercell.copy()
+        return unchanged, ewald_energy(unchanged)
+    if len(charges) != 1:
+        raise ValueError("Ewald ordering requires one host oxidation state")
+    host_charge = charges.pop()
+    dopant_charges = {supercell[i].specie.oxi_state for i in sites if supercell[i].specie.symbol == dopant}
+    if len(dopant_charges) > 1:
+        raise ValueError("Ewald ordering requires one dopant oxidation state")
+    dopant_charge = next(iter(dopant_charges), host_charge)
+    state = list(rng.choice(sites, size=n, replace=False))
 
     def build(sel):
-        s = supercell.copy()
-        for i in sel:
-            s.replace(i, Species(dopant, supercell[i].specie.oxi_state))
-        return s
+        selected = set(sel)
+        structure = supercell.copy()
+        for i in sites:
+            species = Species(dopant, dopant_charge) if i in selected else Species(host, host_charge)
+            structure.replace(i, species, properties=supercell[i].properties)
+        return structure
 
-    E = ewald_energy(build(state))
+    # Isovalent permutations have identical point charges at every site.
+    # Scoring a second permutation would give the same Ewald energy.
+    if host_charge == dopant_charge or n in (0, len(sites)):
+        initial = build(state)
+        return initial, ewald_energy(initial)
+
+    @lru_cache(maxsize=4096)
+    def energy(selected):
+        return ewald_energy(build(selected))
+
+    E = energy(tuple(sorted(state)))
     best = (E, list(state))
     for k in range(steps):
         T = T0 * (T1 / T0) ** (k / max(steps - 1, 1))
         a = int(rng.integers(len(state)))
-        pool = [i for i in host_sites if i not in state]
+        pool = [i for i in sites if i not in state]
         if not pool:
             break
         new = list(state)
         new[a] = int(rng.choice(pool))
-        En = ewald_energy(build(new))
+        En = energy(tuple(sorted(new)))
         if En < E or rng.random() < np.exp(-(En - E) / (T * abs(E) * 1e-3 + 1e-12)):
             state, E = new, En
             if E < best[0]:

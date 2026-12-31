@@ -17,10 +17,11 @@ with the charge-compensation question (pre-existing pipeline behaviour,
 recorded as a finding — not "fixed" by the flag).
 """
 import sys
+from unittest.mock import patch
 import time
 from pathlib import Path
 
-ROOT = Path(r"E:\IndianMatter")
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "cif_generator"))
 
 from pymatgen.core import Lattice, Structure
@@ -108,6 +109,11 @@ def _patch_orchestrator(parent):
     return orch
 
 
+@patch("cif_pipeline.orchestrator.search_external_databases", new=None)
+@patch("cif_pipeline.orchestrator.cache_get", new=None)
+@patch("cif_pipeline.orchestrator.cache_put", new=None)
+@patch("cif_pipeline.orchestrator.resolve_parent_structure", new=None)
+@patch("cif_pipeline.orchestrator.apply_doping_with_validation", new=None)
 def test_route_a_all_four():
     parent = Structure.from_spacegroup(
         "Pm-3m", Lattice.cubic(3.9), ["La", "Mn", "O"],
@@ -184,6 +190,9 @@ def test_honest_failures():
 
 
 # ---- 4. route A guard: undoped input + representation -----------------------
+@patch("cif_pipeline.orchestrator.search_external_databases", new=None)
+@patch("cif_pipeline.orchestrator.cache_get", new=None)
+@patch("cif_pipeline.orchestrator.cache_put", new=None)
 def test_route_a_undoped_guard():
     import cif_pipeline.orchestrator as orch
     from cif_pipeline.models import CompoundQuery
