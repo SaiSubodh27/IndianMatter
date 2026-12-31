@@ -70,6 +70,66 @@ except Exception:      # pragma: no cover - platform dependent
     pass
 
 
+from contextvars import ContextVar
+from time import perf_counter
+
+_search_status = ContextVar("search_status", default=None)
+
+
+def _mark(status):
+    outcome = _search_status.get()
+    if outcome is not None:
+        outcome["status"] = status
+
+
+def query_provider(name, fn, *args):
+    """Keep each provider's outcome request-local even during concurrent jobs."""
+    outcome = {"provider": name, "status": "NO_MATCH"}
+    token = _search_status.set(outcome)
+    start = perf_counter()
+    try:
+        matches = fn(*args)
+        if matches:
+            outcome["status"] = "FOUND"
+    except Exception as exc:
+        matches = []
+        outcome["status"] = "UNAVAILABLE"
+        outcome["error"] = type(exc).__name__
+    finally:
+        _search_status.reset(token)
+    outcome.update(count=len(matches), ms=round((perf_counter() - start) * 1000, 2))
+    return matches, outcome
+
+
+def group_records(records):
+    """Merge equivalent cells while retaining every database identity."""
+    from pymatgen.analysis.structure_matcher import StructureMatcher
+    matcher = StructureMatcher(ltol=0.01, stol=0.03, angle_tol=0.5, scale=False)
+    groups = []
+    for record in records:
+        for primary in groups:
+            if primary.structure.composition.fractional_composition != record.structure.composition.fractional_composition:
+                continue
+            if any(k in st.site_properties for st in (primary.structure, record.structure)
+                   for k in ("magmom", "spin")):
+                continue
+            if any((primary.extra or {}).get(k) != (record.extra or {}).get(k)
+                   for k in ("pressure", "temperature", "magnetic_order")):
+                continue
+            try:
+                if matcher.fit(primary.structure, record.structure):
+                    primary.extra = dict(primary.extra or {})
+                    primary.extra.setdefault("equivalent_records", []).append(
+                        {"source": record.source, "id": record.record_id, "url": record.source_url,
+                         "theoretical": record.is_theoretical, "formula": record.formula})
+                    break
+            except Exception:
+                continue
+        else:
+            groups.append(record)
+    return groups
+
+
 def _run_with_deadline(func, timeout: float, label: str, default):
     """Run `func` with a wall-clock deadline; return `default` if it overruns.
 
@@ -99,9 +159,11 @@ def _run_with_deadline(func, timeout: float, label: str, default):
 
     if worker.is_alive():
         log.warning(f"[{label}] exceeded {timeout:.0f}s budget — treating as no results")
+        _mark("UNAVAILABLE")
         return default
     if "error" in box:
         log.error(f"[{label}] failed: {box['error']}")
+        _mark("UNAVAILABLE")
         return default
     return box.get("value", default)
 
@@ -166,6 +228,7 @@ def _query_materials_project(formula: str, api_key: str) -> List[SearchMatch]:
     client exposes no timeout argument and can otherwise block indefinitely.
     """
     if not api_key:
+        _mark("ACCESS_RESTRICTED")
         log.info("[MP] skipping — no API key provided")
         return []
 
@@ -232,6 +295,7 @@ def _query_oqmd(formula: str) -> List[SearchMatch]:
             elements = []
             element_filter = f"composition={formula}"
 
+        completed = False
         entries = []
         for attempt in range(2):
             try:
@@ -243,7 +307,8 @@ def _query_oqmd(formula: str) -> List[SearchMatch]:
                 if resp.status_code == 200:
                     try:
                         data = resp.json()
-                        entries = data.get("data", [])
+                        entries = data["data"]
+                        completed = True
                         break
                     except Exception:
                         pass
@@ -251,6 +316,8 @@ def _query_oqmd(formula: str) -> List[SearchMatch]:
                 if attempt == 0:
                     time.sleep(0.5)
 
+        if not completed:
+            _mark("UNAVAILABLE")
         if not entries:
             log.info(f"[OQMD] no results for '{formula}'")
             return []
@@ -314,6 +381,7 @@ def _query_oqmd(formula: str) -> List[SearchMatch]:
         return matches
 
     except Exception as e:
+        _mark("ACCESS_RESTRICTED" if getattr(getattr(e, "response", None), "status_code", None) in (401, 403) else "UNAVAILABLE")
         log.error(f"[OQMD] query failed for '{formula}': {e}")
         return []
 
@@ -327,6 +395,8 @@ def _query_jarvis(formula: str) -> List[SearchMatch]:
         from jarvis.core.atoms import Atoms as JarvisAtoms
 
         index = _get_jarvis_index()
+        if not index:
+            _mark("UNAVAILABLE")
         entries = index.get(formula, [])
         if not entries:
             log.info(f"[JARVIS] no results for '{formula}'")
@@ -354,6 +424,7 @@ def _query_jarvis(formula: str) -> List[SearchMatch]:
         return matches
 
     except Exception as e:
+        _mark("ACCESS_RESTRICTED" if getattr(getattr(e, "response", None), "status_code", None) in (401, 403) else "UNAVAILABLE")
         log.error(f"[JARVIS] query failed for '{formula}': {e}")
         return []
 
@@ -383,6 +454,7 @@ def _query_cod(formula: str) -> List[SearchMatch]:
             if len(parts) >= 2 and parts[1].isdigit():
                 direct_cod_id = parts[1]
 
+        completed = False
         rows = []
         target_comp = None
         target_reduced = stripped
@@ -418,6 +490,7 @@ def _query_cod(formula: str) -> List[SearchMatch]:
                         timeout=6,
                     )
                     if resp_hill.status_code == 200:
+                        completed = True
                         clean_lines = [line for line in resp_hill.text.splitlines() if not line.strip().startswith("#")]
                         if clean_lines:
                             for r in csv.DictReader(clean_lines):
@@ -436,6 +509,7 @@ def _query_cod(formula: str) -> List[SearchMatch]:
                     timeout=6,
                 )
                 if resp_text.status_code == 200:
+                    completed = True
                     clean_lines = [line for line in resp_text.text.splitlines() if not line.strip().startswith("#")]
                     if clean_lines:
                         for r in csv.DictReader(clean_lines):
@@ -446,6 +520,8 @@ def _query_cod(formula: str) -> List[SearchMatch]:
             except Exception as e_text:
                 log.debug(f"[COD] text search query failed: {e_text}")
 
+        if not rows and not direct_cod_id and not completed:
+            _mark("UNAVAILABLE")
         if not rows:
             log.info(f"[COD] no results for '{formula}'")
             return []
@@ -485,6 +561,7 @@ def _query_cod(formula: str) -> List[SearchMatch]:
                     timeout=6,
                 )
                 if cif_resp.status_code != 200:
+                    _mark("UNAVAILABLE")
                     continue
 
                 struct = PmgStructure.from_str(cif_resp.text, fmt="cif")
@@ -525,6 +602,7 @@ def _query_cod(formula: str) -> List[SearchMatch]:
         return matches
 
     except Exception as e:
+        _mark("ACCESS_RESTRICTED" if getattr(getattr(e, "response", None), "status_code", None) in (401, 403) else "UNAVAILABLE")
         log.error(f"[COD] query failed for '{formula}': {e}")
         return []
 
@@ -540,6 +618,7 @@ def search_external_databases(
     mp_api_key: str,
     requested_space_group: Optional[str],
     ask_user: AskUserFn,
+    coverage=None,
 ) -> Tuple[Optional[SearchMatch], List[SearchMatch]]:
     """Returns (chosen_match_or_None, all_candidate_matches_found).
     The second element is always the complete list of everything found across
@@ -574,14 +653,20 @@ def search_external_databases(
                 if is_doped and doping_spec is not None:
                     all_matches = [m for m in all_matches
                                    if m.formula and doped_formulas_match(m.formula, doping_spec)]
-                return disambiguate_polymorphs(all_matches, requested_space_group, ask_user)
+                return disambiguate_polymorphs(group_records(all_matches), requested_space_group, ask_user)
         except Exception as mirror_err:
             log.debug(f"[mirror] unavailable, falling back to remote: {mirror_err}")
 
-    all_matches += _query_materials_project(search_key, mp_api_key)
-    all_matches += _query_oqmd(search_key)
-    all_matches += _query_jarvis(search_key)
-    all_matches += _query_cod(search_key)
+    for name, fn, args in [
+        ("MP", _query_materials_project, (search_key, mp_api_key)),
+        ("OQMD", _query_oqmd, (search_key,)),
+        ("JARVIS", _query_jarvis, (search_key,)),
+        ("COD", _query_cod, (search_key,)),
+    ]:
+        hits, outcome = query_provider(name, fn, *args)
+        if coverage is not None:
+            coverage.append(outcome)
+        all_matches.extend(hits)
 
     if is_doped and doping_spec is not None:
         # For doped compounds, filter hits by tolerance-based composition match
@@ -594,4 +679,4 @@ def search_external_databases(
     if not all_matches:
         return None, []
 
-    return disambiguate_polymorphs(all_matches, requested_space_group, ask_user)
+    return disambiguate_polymorphs(group_records(all_matches), requested_space_group, ask_user)

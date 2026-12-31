@@ -22,7 +22,7 @@ from pymatgen.core import Structure
 
 # Bump to invalidate every cached result (cache keys bind this constant).
 # See cache.py — a key changes ⇒ old L2 entries become stale (purgeable).
-PIPELINE_VERSION = "1.2.0"
+PIPELINE_VERSION = "1.3.0"
 
 
 @dataclass
@@ -180,5 +180,6 @@ class PipelineResult:
     default_choice_reason: Optional[str] = None                    # additive P10: why the default candidate is the default
     enumerated_configs: Optional[list] = None                     # additive (validation Mode C): up to K ranked ordered configs
                                                                    #   [{"rank", "ewald_energy", "cif_string"}, ...] lowest Ewald first
+    evidence: dict = field(default_factory=dict)
     vca_cif_string: Optional[str] = None                          # additive (validation Mode C): pre-ordering VCA/average CIF,
                                                                    #   kept so callers can compare the average vs disordered references

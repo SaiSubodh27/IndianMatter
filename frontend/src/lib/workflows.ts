@@ -6,6 +6,7 @@ export type Step = { step: string; status: string; ms?: number; code?: string | 
 export type GenerationResult = {
   success: boolean; cif_string?: string; notes?: string; final_space_group?: string;
   retrieved_from?: string; total_elapsed_seconds?: number; representation?: string; is_ordered?: boolean;
+  evidence?: Record<string, unknown>;
 };
 export type Job = {
   id: string; kind: "cif" | "prediction"; formula: string; status: "queued" | "running" | "completed" | "failed";

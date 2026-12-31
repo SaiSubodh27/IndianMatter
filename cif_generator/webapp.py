@@ -836,6 +836,7 @@ def generate_cif(req: GenerationRequest) -> Dict[str, Any]:
         "recognition_result": recog_data,
         "doped_validation": doped_val,
         "diagnostics_history": diagnostics,
+        "evidence": getattr(result, "evidence", {}),
         "trace": getattr(result, "trace", []),
         "is_ordered": getattr(result, "is_ordered", None),
         "representation": getattr(result, "representation", None),

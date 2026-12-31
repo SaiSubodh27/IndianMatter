@@ -68,11 +68,14 @@ def _pick_by_policy(candidates, policy: str):
             return float("inf")
 
     if policy == "experimental_first":
-        experimental = [c for c in candidates if c.is_theoretical is not True]
+        experimental = [c for c in candidates if c.is_theoretical is False]
         if experimental:
             best = min(experimental, key=e_hull)
             return best, "experimental source, lowest e_hull among experimental entries"
-        return None, None  # no known-experimental candidate: refuse to guess
+        unknown = [c for c in candidates if c.is_theoretical is None]
+        if unknown:
+            return min(unknown, key=e_hull), "origin unknown, no confirmed experimental candidate"
+        return None, None
 
     if policy == "lowest_ehull":
         known = [c for c in candidates if e_hull(c) != float("inf")]
@@ -154,8 +157,15 @@ def run_pipeline(
         trace.record("S0_seed", "ok", data={"seed": seed},
                      message=f"python/numpy/torch RNGs seeded with {seed}")
 
+    evidence_bundle = {}
+
     def _result(**kwargs):
         """Local PipelineResult factory that always carries the per-step trace."""
+        if kwargs.get("cif_string"):
+            evidence_bundle["selected"] = artifact_info(kwargs["cif_string"], kwargs.get("relaxation_status") or kwargs["source"])
+        else:
+            kwargs["is_reliable"] = False
+        kwargs["evidence"] = dict(evidence_bundle)
         kwargs["trace"] = trace.to_json()
         return PipelineResult(**kwargs)
 
@@ -316,10 +326,26 @@ def run_pipeline(
             )
 
     # --- Stage 1b: result cache (P2) — checked BEFORE any network call ---
+    from .evidence import ChemicalSpec, charge_evidence, artifact_info
+    try:
+        spec = ChemicalSpec.resolve(raw, recognized_formula, doping_spec if is_doped else None)
+        requested_target = spec.composition
+    except (TypeError, ValueError, ArithmeticError) as err:
+        trace.fail("S4_specification", ErrorCode.E101, str(err)[:200])
+        return _result(cif_string=None, source="failed", notes=f"Verify the target chemistry: {err}",
+                       recognition_result=recognition, is_reliable=False)
+    trace.record("S4_specification", "ok", data={"amounts": dict(spec.amounts),
+                 "substitutions": list(spec.substitutions)})
+    chemistry = charge_evidence(requested_target)
+    evidence_bundle.update({"requested": dict(spec.amounts), "substitutions": list(spec.substitutions),
+                            "chemistry": chemistry, "seed": seed, "route": "retrieval"})
+    trace.record("S4_chemistry", "warn" if chemistry["status"] in ("inconclusive", "unavailable") else "ok",
+                 data=chemistry)
     _key = cache_key(
         search_key,
         doping_spec if is_doped else None,
         options={
+            "requested_target": spec.amounts,
             "sg": query.space_group,
             "max_iter": max_iterations,
             "samples": samples_per_iteration,
@@ -346,6 +372,24 @@ def run_pipeline(
                       f"result cache bypassed (representation='{representation}' sweep)")
     else:
         cached = cache_get(_key)
+    # Recheck stored bytes against the current request before exposing a cache hit.
+    if cached:
+        try:
+            restored = Structure.from_str(cached["cif_string"], fmt="cif")
+            if is_doped and ordered_output and not restored.is_ordered:
+                raise ValueError("cached structure is fractional")
+            from .candidate_search import checked_cif
+            checked_cif(restored, requested_target, require_ordered=False, allow_vacancies=True)
+            cached = dict(cached)
+            old_evidence = cached.get("evidence") or {}
+            if old_evidence.get("selected", {}).get("sha256") != artifact_info(cached["cif_string"], "")["sha256"]:
+                raise ValueError("cached file checksum mismatch")
+            cached["validation_report"] = _validate_final(restored, requested_target.formula, trace)
+            if not (cached["validation_report"] or {}).get("passed"):
+                raise ValueError("cached validation failed")
+        except Exception as err:
+            trace.record("S5_cache", "warn", message=f"Discarded invalid cached CIF ({type(err).__name__})")
+            cached = None
     if cached:
         trace.record(
             "S5_cache", "ok",
@@ -353,6 +397,8 @@ def run_pipeline(
             data={"hit": True},
             message=f"cache hit (key {_key[:12]}…, version {cached.get('pipeline_version')})",
         )
+        evidence_bundle.update(old_evidence)
+        evidence_bundle["cache_hit"] = True
         return _result(
             cif_string=cached.get("cif_string"),
             raw_cif_string=cached.get("raw_cif_string"),
@@ -394,9 +440,10 @@ def run_pipeline(
         )
     else:
         try:
+            coverage = []
             ext_match, ext_candidates = search_external_databases(
                 recognized_formula, is_doped, doping_spec, mp_api_key,
-                query.space_group, ask_user,
+                query.space_group, ask_user, coverage=coverage,
             )
         except Exception as ext_err:
             code = ErrorCode.E602 if "API_KEY" in str(ext_err).upper() or "api key" in str(ext_err).lower() else ErrorCode.E601
@@ -412,11 +459,45 @@ def run_pipeline(
         trace.record(
             "S5_external_search", "ok",
             ms=(time.perf_counter() - _t) * 1000,
-            data={"n_candidates": len(ext_candidates), "matched": ext_match is not None},
+            data={"n_candidates": len(ext_candidates), "matched": ext_match is not None, "providers": coverage},
         )
+    def accept_structure(st, ordered=False):
+        from .candidate_search import checked_cif
+        data = checked_cif(st, requested_target, require_ordered=ordered, allow_vacancies=not ordered)
+        report = _validate_final(st, requested_target.formula, trace)
+        if not report or not report["passed"]:
+            raise ValueError("structural validation failed")
+        return data, report
+
+    def rejected(err):
+        trace.fail("S11_export_gate", ErrorCode.E1001, str(err)[:250])
+        return _result(cif_string=None, source="failed", is_reliable=False,
+                       notes=f"Structure failed verification: {err}",
+                       normalization_trace=normalization_trace, recognition_result=recognition)
+
+    evidence_bundle["providers"] = coverage if not disable_db_search and not representation else []
+    evidence_bundle["records"] = [{"source": m.source, "id": m.record_id, "url": m.source_url,
+                                   "theoretical": m.is_theoretical,
+                                   "equivalent_records": (m.extra or {}).get("equivalent_records", [])}
+                                  for m in ext_candidates]
+    if is_doped and ordered_output:
+        ext_candidates = [m for m in ext_candidates if m.structure.is_ordered]
+
+    if ext_match and is_doped and ordered_output and not ext_match.structure.is_ordered:
+        trace.record("S5_external_search", "warn", message="Average reference retained. Ordered generation required.")
+        ext_match = ext_candidates[0] if len(ext_candidates) == 1 else None
     if ext_match:
+        try:
+            export, checks = accept_structure(ext_match.structure, is_doped and ordered_output)
+        except Exception as err:
+            return rejected(err)
         ext_result = _result(
-            cif_string=ext_match.structure.to(fmt="cif"),
+            validation_report=checks,
+            is_ordered=ext_match.structure.is_ordered,
+            relaxation_status="DATABASE (computed)" if ext_match.is_theoretical else
+                              "DATABASE (experimental)" if ext_match.is_theoretical is False else "DATABASE (origin unknown)",
+            relaxation_skipped=True,
+            cif_string=export,
             raw_cif_string=(ext_match.extra or {}).get("raw_cif"),
             source=f"existing_{ext_match.source}",
             notes=f"matched record {ext_match.record_id} ({ext_match.source_url or 'no URL available'})",
@@ -424,14 +505,10 @@ def run_pipeline(
             matched_record=ext_match,
             candidate_matches=ext_candidates,
             recognition_result=recognition,
-            relaxation_skipped=False,
-            relaxation_status="EXPERIMENTAL (database entry)",
             final_space_group=ext_match.space_group,
             diagnostics_history=[],
             is_reliable=True,
-            is_ordered=bool(ext_match.structure.is_ordered),
             representation=None,
-            validation_report=_validate_final(ext_match.structure, recognized_formula, trace),
         )
         cache_put(_key, ext_result)
         return ext_result
@@ -441,8 +518,17 @@ def run_pipeline(
         if auto is not None:
             trace.record("S5_external_search", "ok",
                          message=f"polymorph auto-picked by policy '{polymorph_policy}': {reason}")
+            try:
+                export, checks = accept_structure(auto.structure, is_doped and ordered_output)
+            except Exception as err:
+                return rejected(err)
             ext_result = _result(
-                cif_string=auto.structure.to(fmt="cif"),
+                validation_report=checks,
+                is_ordered=auto.structure.is_ordered,
+                relaxation_status="DATABASE (computed)" if auto.is_theoretical else
+                                  "DATABASE (experimental)" if auto.is_theoretical is False else "DATABASE (origin unknown)",
+                relaxation_skipped=True,
+                cif_string=export,
                 raw_cif_string=(auto.extra or {}).get("raw_cif"),
                 source=f"existing_{auto.source}",
                 notes=f"polymorph '{auto.record_id}' auto-picked ({reason})",
@@ -450,8 +536,6 @@ def run_pipeline(
                 matched_record=auto,
                 candidate_matches=ext_candidates,
                 recognition_result=recognition,
-                relaxation_skipped=False,
-                relaxation_status="EXPERIMENTAL (database entry)",
                 final_space_group=auto.space_group,
                 diagnostics_history=[],
                 is_reliable=True,
@@ -487,6 +571,7 @@ def run_pipeline(
     })
 
     # --- Stage 4a: undoped generation ---
+    evidence_bundle["route"] = "parent_substitution" if is_doped else "structure_prediction"
     if not is_doped:
         _t = time.perf_counter()
         result = generate_with_feedback_loop(
@@ -503,6 +588,16 @@ def run_pipeline(
             code=None if result.cif_string else _generation_failure_code(result),
             message=result.notes[:200],
         )
+        if result.cif_string:
+            try:
+                generated = Structure.from_str(result.cif_string, fmt="cif")
+                result.cif_string, result.validation_report = accept_structure(generated, ordered_output)
+                result.is_ordered = bool(generated.is_ordered)
+            except Exception as err:
+                return rejected(err)
+        result.evidence = dict(evidence_bundle)
+        if result.cif_string:
+            result.evidence["selected"] = artifact_info(result.cif_string, result.source)
         if not disable_db_search:
             cache_put(_key, result)  # no-op unless a CIF was produced
         result.trace = trace.to_json()
@@ -599,6 +694,9 @@ def run_pipeline(
     )
     from .candidate_search import checked_cif, check_substitution
     expected_doped_comp = doped_structure.composition
+    evidence_bundle["parent"] = artifact_info(parent_structure.to(fmt="cif"), "working parent")
+    evidence_bundle["host"] = doping_spec.host_formula
+    evidence_bundle["realized_average"] = expected_doped_comp.get_el_amt_dict()
     if not doped_validation.is_valid:
         trace.fail("S9_cif_gate", ErrorCode.E1001, doped_validation.notes)
         return _result(cif_string=None, source="failed", notes="Doped structure failed validation: " + doped_validation.notes,
@@ -606,6 +704,9 @@ def run_pipeline(
                        doped_validation=doped_validation, is_reliable=False)
     try:
         check_substitution(parent_structure, doped_structure, doping_spec)
+        if not expected_doped_comp.element_composition.fractional_composition.almost_equals(
+                requested_target.fractional_composition, rtol=0, atol=1e-6):
+            raise ValueError(f"Realized {expected_doped_comp.formula} differs from target {requested_target.formula}. Check site multiplicity and fraction basis.")
         checked_cif(doped_structure, expected_doped_comp, require_ordered=False)
         trace.record("S9_cif_gate", "ok", data={"representation": "ordered" if doped_structure.is_ordered else "VCA"})
     except Exception as err:
@@ -620,6 +721,8 @@ def run_pipeline(
     # configurations are the deliverable; the caller relaxes/energises them
     # when needed (recorded as relaxation_skipped).
     if representation:
+        if doping_spec.co_dopants and representation != "vca":
+            return rejected("A discrete sweep needs an explicit joint co-dopant model.")
         _vca_pre = (None if doped_structure.is_ordered
                     else checked_cif(doped_structure, expected_doped_comp, require_ordered=False))
         if not doped_validation.is_valid:
@@ -650,7 +753,7 @@ def run_pipeline(
             from .representation import sweep_representations
             outs = sweep_representations(
                 doped_structure, _host_el, _dopant_el, representation,
-                seed=int(seed or 0), k=3,
+                seed=int(seed or 0), k=3, requested_fraction=doping_spec.dopant_fraction,
                 oxi_map=_formal_charge_map(doped_structure, _host_el, _dopant_el),
             )
         except Exception as sweep_err:
@@ -668,7 +771,15 @@ def run_pipeline(
                 doping_spec=doping_spec,
             )
         try:
-            _cifs = [checked_cif(st, expected_doped_comp, require_ordered=representation != "vca") for st, _meta in outs]
+            _cifs = []
+            for st, meta in outs:
+                try:
+                    candidate_cif, candidate_checks = accept_structure(st, representation != "vca")
+                    _cifs.append(candidate_cif)
+                    meta["validation"] = candidate_checks
+                except Exception as err:
+                    trace.record("S9_candidate_rejection", "warn", message=str(err)[:200])
+            outs = [(st, meta) for st, meta in outs if "validation" in meta]
             if not _cifs:
                 raise ValueError("no candidates returned")
         except Exception as err:
@@ -689,7 +800,7 @@ def run_pipeline(
                      f"from {len(doped_structure)}-atom doped base"),
             data={"representation": representation, "n_configs": len(_cifs)},
         )
-        sweep_report = _validate_final(outs[0][0], expected_doped_comp.formula, trace)
+        sweep_report = outs[0][1]["validation"]
         if sweep_report is None or not sweep_report["passed"]:
             trace.fail("S11_export_gate", ErrorCode.E1001, "Representation validation failed")
             return _result(cif_string=None, source="failed", notes="Representation validation failed.",
@@ -723,6 +834,8 @@ def run_pipeline(
     # compare the average structure against disordered (COD) references.
     vca_cif_string = None if doped_structure.is_ordered else checked_cif(doped_structure, expected_doped_comp, require_ordered=False)
     enumerated_configs = None
+    if ordered_output and not doped_structure.is_ordered and doping_spec.co_dopants:
+        return rejected("Joint ordered co-dopant search is unavailable. Request the average structure or resolve a single substitution.")
     if ordered_output and not doped_structure.is_ordered and doped_validation.is_valid:
         if doping_spec.co_dopants:
             trace.skipped("S9_candidate_search", "Co-doping requires the existing ordering path.")
@@ -732,12 +845,18 @@ def run_pipeline(
                 from .candidate_search import select_candidate
                 _reps, _search_info = select_candidate(
                     doped_structure, doping_spec.host_site_species,
-                    doping_spec.dopant_species, seed=int(seed or 0))
+                    doping_spec.dopant_species, seed=int(seed or 0),
+                    requested_fraction=doping_spec.dopant_fraction)
+                evidence_bundle["search"] = _search_info
+                evidence_bundle["alternatives"] = [
+                    dict(artifact_info(checked_cif(r.structure, expected_doped_comp), "unrelaxed"),
+                         rank=i+1, score=float(r.score), seed=r.seed)
+                    for i, r in enumerate(_reps)]
                 doped_structure = _reps[0].structure
                 doped_representation = _search_info["method"]
                 if n_configs and n_configs > 1:
                     enumerated_configs = [
-                        {"rank": i + 1, "score": r.score, "cif_string": structure_to_cif(r.structure)}
+                        {"rank": i + 1, "score": r.score, "cif_string": checked_cif(r.structure, expected_doped_comp)}
                         for i, r in enumerate(_reps[:int(n_configs)])
                     ]
                 trace.record("S9_candidate_search", "ok",
@@ -753,6 +872,8 @@ def run_pipeline(
                 trace.record("S9_candidate_search", "warn",
                              ms=(time.perf_counter() - _search_start) * 1000,
                              message=f"Candidate search unavailable ({type(err).__name__}: {err}); using existing ordering.")
+    if not doped_structure.is_ordered and ordered_output and not doping_spec.co_dopants:
+        return rejected("Exact ordering unavailable. Review the recorded search limits or explicitly request an average CIF.")
     if not doped_structure.is_ordered and ordered_output:
         _t_order = time.perf_counter()
         try:
@@ -843,7 +964,11 @@ def run_pipeline(
     _t = time.perf_counter()
     relax_result = relax_with_mace(doped_structure, mace_model_path)
 
+    evidence_bundle["relaxation"] = {"method": "MACE", "converged": bool(relax_result.converged),
+                                      "skipped": bool(getattr(relax_result, "relaxation_skipped", False))}
     if not relax_result.converged:
+        trace.record("S10_model_availability", "warn", message=getattr(relax_result, "notes", "Relaxation unavailable")[:300],
+                     data={"skipped": bool(getattr(relax_result, "relaxation_skipped", False))})
         trace.record(
             "S10_relaxation", "fail",
             ms=(time.perf_counter() - _t) * 1000,
@@ -908,7 +1033,7 @@ def run_pipeline(
         trace.fail("S11_export_gate", ErrorCode.E1001, str(err))
         return _result(cif_string=None, source="failed", notes=f"Final CIF failed export checks: {err}",
                        normalization_trace=normalization_trace, recognition_result=recognition, is_reliable=False)
-    report = _validate_final(relax_result.structure, expected_doped_comp.formula, trace)
+    report = _validate_final(relax_result.structure, requested_target.formula, trace)
     critical = {"occupancy_sum", "min_interatomic_distance", "composition_drift", "cif_roundtrip"}
     critical_error = report and any(i["check"] in critical and i["status"] in ("fail", "error")
                                     for i in report["items"])

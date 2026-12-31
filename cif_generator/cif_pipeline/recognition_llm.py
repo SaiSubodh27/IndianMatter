@@ -254,7 +254,6 @@ def llm_resolve(text: str) -> Optional[Dict[str, Any]]:
         content = _call_llm(_PROMPT.format(text=json.dumps(text.strip())))
     except Exception as err:
         log.debug(f"[llm] resolve failed: {err}")
-        _CACHE[key] = None
         return None
 
     parsed = _parse_reply(content)

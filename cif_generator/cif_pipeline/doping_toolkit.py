@@ -127,12 +127,13 @@ def ewald_energy(structure: Structure) -> float:
 
 
 def ewald_monte_carlo(supercell: Structure, host: str, dopant: str, n: int,
-                      steps=2000, T0=2.0, T1=0.05, seed=0):
+                      steps=2000, T0=2.0, T1=0.05, seed=0, eligible_indices=None):
     """Metropolis swap MC on Ewald energy. supercell must carry oxidation states."""
     rng = np.random.default_rng(seed)
     # The caller may already have decorated the input. Reassign the entire
     # substitution pool so that every candidate has exactly n dopants.
-    sites = [i for i, site in enumerate(supercell) if site.specie.symbol in (host, dopant)]
+    sites = [i for i, site in enumerate(supercell) if site.specie.symbol in (host, dopant)
+             and (eligible_indices is None or i in eligible_indices)]
     if not sites or not 0 <= n <= len(sites):
         raise ValueError(f"Cannot place {n} dopants on {len(sites)} sites")
     charges = {supercell[i].specie.oxi_state for i in sites if supercell[i].specie.symbol == host}

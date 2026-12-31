@@ -156,7 +156,7 @@ def cache_put(key: str, result: PipelineResult) -> bool:
         return False
     if not getattr(result, "cif_string", None):
         return False
-    if getattr(result, "source", "") == "failed":
+    if getattr(result, "source", "") == "failed" or (result.validation_report and not result.validation_report.get("passed")):
         return False
     entry: Dict[str, Any] = {
         "cif_string": result.cif_string,
@@ -171,6 +171,7 @@ def cache_put(key: str, result: PipelineResult) -> bool:
         "is_ordered": result.is_ordered,
         "representation": result.representation,
         "vca_cif_string": result.vca_cif_string,
+        "evidence": getattr(result, "evidence", {}),
         "enumerated_configs": result.enumerated_configs,
         "validation_report": result.validation_report,
         "default_choice_reason": result.default_choice_reason,

@@ -61,23 +61,29 @@ def resolve_parent_structure(
             spec.host_formula, is_doped=False, doping_spec=None,
             mp_api_key=mp_api_key, requested_space_group=req_sg, ask_user=ask_user,
         )
-    if match:
-        log.info(f"Parent '{spec.host_formula}' found in {match.source} ({match.record_id})")
-        return match.structure
-    elif _all_ext:
-        log.info(f"Parent '{spec.host_formula}' has {len(_all_ext)} candidate polymorphs; selecting top candidate {_all_ext[0].record_id} ({_all_ext[0].space_group})")
-        return _all_ext[0].structure
+    from pymatgen.core import Composition
+    target = Composition(spec.host_formula).fractional_composition
+
+    def matching_parent(record):
+        try:
+            return record.structure.composition.element_composition.fractional_composition.almost_equals(
+                target, rtol=0, atol=1e-6)
+        except (AttributeError, ValueError):
+            return False
+
+    for record in ([match] if match else []) + list(_all_ext or []):
+        if matching_parent(record):
+            log.info("Using verified external parent %s", record.record_id)
+            return record.structure
 
     match, _all_int = search_internal_database(
         spec.host_formula, is_doped=False, doping_spec=None,
         requested_space_group=req_sg, ask_user=ask_user,
     )
-    if match:
-        log.info(f"Parent '{spec.host_formula}' found internally ({match.record_id})")
-        return match.structure
-    elif _all_int:
-        log.info(f"Parent '{spec.host_formula}' has {len(_all_int)} internal candidate polymorphs; selecting top candidate {_all_int[0].record_id}")
-        return _all_int[0].structure
+    for record in ([match] if match else []) + list(_all_int or []):
+        if matching_parent(record):
+            log.info("Using verified internal parent %s", record.record_id)
+            return record.structure
 
     log.info(f"Parent '{spec.host_formula}' not found anywhere - generating it first")
     result = generate_with_feedback_loop(
@@ -87,7 +93,12 @@ def resolve_parent_structure(
     )
     if result.cif_string is None:
         return None
-    return Structure.from_str(result.cif_string, fmt="cif")
+    generated = Structure.from_str(result.cif_string, fmt="cif")
+    if not generated.composition.element_composition.fractional_composition.almost_equals(
+            target, rtol=0, atol=1e-6):
+        log.warning("Generated parent composition differs from requested host")
+        return None
+    return generated
 
 
 def _find_candidate_sites(structure: Structure, host_site_species: str) -> list:
@@ -201,9 +212,7 @@ def _recommend_site_for_dopant(
     from .user_interaction import pick_option_index
     idx = pick_option_index(choice, options)
     if idx is None or idx >= len(candidate_indices):
-        # Fall back to recommendation or first candidate
-        chosen = candidate_indices[0]
-        log.warning(f"No valid site choice for {dopant} — using site {chosen}")
+        raise ValueError(f"Choose a {host_site} site for {dopant} from {candidate_indices}.")
     else:
         chosen = candidate_indices[idx]
 
@@ -330,17 +339,30 @@ def apply_doping(
     except Exception:
         equiv_map = {}
 
+    occupied_orbits = set()
     for site_idx, specs_on_site in sites_map.items():
+        if not 0 <= site_idx < len(parent_structure):
+            raise ValueError("invalid parent site index")
+        group = tuple(equiv_map.get(site_idx, [site_idx]))
+        if group in occupied_orbits:
+            raise ValueError("combine substitutions on equivalent sites using the same site index")
+        occupied_orbits.add(group)
+        if any(not parent_structure[site_idx].is_ordered or
+               parent_structure[site_idx].specie.symbol != op.host_site_species for op in specs_on_site):
+            raise ValueError("selected parent site must be fully occupied by the requested host")
+        if any(not 0 < op.dopant_fraction <= 1 for op in specs_on_site) or sum(
+                op.dopant_fraction for op in specs_on_site) > 1 + 1e-10:
+            raise ValueError("substitution exceeds available host occupancy")
         host_sp = specs_on_site[0].host_site_species
         total_dopant_fraction = sum(s.dopant_fraction for s in specs_on_site)
         remaining_host = max(0.0, 1.0 - total_dopant_fraction)
 
         occupancy = {}
         if remaining_host > 1e-6:
-            occupancy[host_sp] = round(remaining_host, 6)
+            occupancy[host_sp] = remaining_host
         for s in specs_on_site:
             if s.dopant_fraction > 1e-6:
-                occupancy[s.dopant_species] = round(occupancy.get(s.dopant_species, 0.0) + s.dopant_fraction, 6)
+                occupancy[s.dopant_species] = occupancy.get(s.dopant_species, 0.0) + s.dopant_fraction
 
         if not occupancy:
             occupancy = {host_sp: 1.0}

@@ -401,6 +401,16 @@ def recognize_compound_formula(
         )
 
     # 0. Explicit molecular mapping table (F8: prevents 'co2' from becoming cobalt dimer 'Co2')
+    # Preserve case where uppercasing changes the species (Co versus CO).
+    exact = raw_input.strip()
+    if (re.fullmatch(r"[A-Z][a-z]?[0-9]*", exact) or re.fullmatch(r"[A-Z]{2}", exact)) and _try_parse(exact):
+        return RecognitionResult(raw_input, exact, exact, "direct", True, warnings)
+    if re.search(r"[-+−]\s*(?:δ|delta)\b", exact, re.I):
+        return RecognitionResult(raw_input, exact, None, "failed", False,
+                                 ["Specify delta to resolve nonstoichiometry before generation."])
+    if exact.lower() in {"iron oxide", "manganese oxide", "copper oxide"}:
+        return RecognitionResult(raw_input, exact, None, "failed", False,
+                                 ["Specify the oxide formula or oxidation state."])
     upper_key = raw_input.strip().upper()
     if upper_key in EXPLICIT_MOLECULAR_MAPPINGS:
         canonical = EXPLICIT_MOLECULAR_MAPPINGS[upper_key]

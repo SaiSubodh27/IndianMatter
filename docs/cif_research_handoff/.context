@@ -1,0 +1,32 @@
+# Context for the next implementation agent
+
+The current user request is planning only. These files authorize no implementation, tests, service restarts, dependency installation, external API calls, commits or pushes. Obtain a subsequent implementation instruction before acting on the plan.
+
+Workspace is E:/IndianMatter, PowerShell on Windows. The branch at the last inspection was deploy. Latest completed implementation commit was 1c09e371. Recheck the working tree before future work.
+
+User research source is C:/Users/Indra/.codex/attachments/2d492461-9686-47ee-bc7c-dcd5fc5f6f68/Pasted text.txt.
+Read that source along with plan.md and module.md in this directory. This handoff is a repository-informed design, not evidence that the research architecture is complete.
+
+Preserve existing user edits. At inspection, cif_generator/__init__.py was deleted locally and cif_generator/cif_pipeline/classify.py was modified. Several user documents and cif_validation report directories were untracked. Do not reset, overwrite or stage those changes automatically.
+
+The user wants always-enabled Gemini recognition and a second classification check, bounded suggestions, explicit doped/undoped routing, parent retrieval, site evidence, ordered supercells, VCA, SQS, candidate ranking and detailed checks. Preserve the existing frontend and durable workflow behavior. Historical requests also include model configuration documentation, responsive UI, completion notifications and DFT requests. Avoid reworking these unrelated areas without a dependency.
+
+The root .env contains a user-supplied provider credential. It is ignored by Git. Never copy its values into plans, reports, tests, logs or commits. Provider settings on a development computer do not establish production configuration.
+
+Current entry points
+- cif_generator/cif_pipeline/orchestrator.py for the main generation route.
+- cif_generator/webapp.py for request/result conversion.
+- backend/routes/cif_routes.py and workflow_routes.py for application integration.
+- frontend/src/pages/cif/CIFGenerationPage.tsx for generation and trace display.
+- dopant_pipeline.py and general_doping.py contain additional scientific paths whose behavior must be reconciled with the main route.
+
+Last reported checks from the previous implementation turn were 75 passed and 1 skipped. Those were offline tests. Live Gemini reviews were exercised. An ordered Mg/Ni example passed structural checks with relaxation mocked. No validated full multi-model or DFT benchmark follows from these results.
+
+Known current limitations
+- Default candidate search handles one fractional orbit with bounded enumeration or seeded SQS-style sampling.
+- Candidate search has denominator, atom-count and site-count limits.
+- Radius evidence uses approximate coordination and default oxidation states.
+- Candidate selection currently uses a randomness score rather than a calibrated stability criterion.
+- Main-route VCA is partial occupancy, not an electronic virtual-crystal potential calculation.
+- Review full provenance, retries, cache behavior and access control before extending persistence.
+- No claim that OPTIMADE, DiffCSP, CHGNet, phonons or migration calculations are operational is justified solely by files or routes having those names.

@@ -150,6 +150,7 @@ export default function CIFGenerationPage() {
   const [error, setError] = useState<string | null>(null);
   const [elapsedTime, setElapsedTime] = useState<number | null>(null);
   const [traceSteps, setTraceSteps] = useState<Step[]>([]);
+  const [evidence, setEvidence] = useState<Record<string, unknown> | null>(null);
   const [resultRepresentation, setResultRepresentation] = useState<string | null>(null);
   const [resultIsOrdered, setResultIsOrdered] = useState<boolean | null>(null);
   const [liveSeconds, setLiveSeconds] = useState("0.00");
@@ -366,6 +367,7 @@ export default function CIFGenerationPage() {
 
     setGenerating(true);
     setTraceSteps([]);
+    setEvidence(null);
     setError(null);
     setGenerated(false);
     startTimeRef.current = performance.now();
@@ -433,6 +435,7 @@ export default function CIFGenerationPage() {
           return;
         }
         const data: GenerationResult | undefined = job.result;
+        setEvidence(data?.evidence || null);
         if (job.status === "failed" || !data?.cif_string) {
           setError(job.error || data?.notes || "No valid CIF was produced.");
           setGenerated(false);
@@ -1002,6 +1005,17 @@ export default function CIFGenerationPage() {
                 Elapsed: {liveSeconds}s
               </div>
             </div>
+          )}
+
+          {evidence && (
+            <section className="bg-white rounded-3xl p-6 sm:p-8 shadow-card border border-[#EFE5DC]">
+              <h3 className="text-sm font-bold text-accent">Structure evidence</h3>
+              <p className="text-xs text-[#6C737E] mt-2">Review the requested composition, source records, search coverage and calculation status.</p>
+              <details className="mt-3 text-xs">
+                <summary className="cursor-pointer">View recorded evidence</summary>
+                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words">{JSON.stringify(evidence, null, 2)}</pre>
+              </details>
+            </section>
           )}
 
           {/* Pipeline trace stepper (P1) — real per-stage timings + error codes */}

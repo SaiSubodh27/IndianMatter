@@ -54,11 +54,13 @@ class ValidationReport:
 
     @property
     def passed(self) -> bool:
-        return not any(i.status == "fail" for i in self.items)
+        critical = {"occupancy_sum", "min_interatomic_distance", "composition_drift", "cif_roundtrip", "is_ordered"}
+        return not any(i.status == "fail" or (i.status == "error" and i.check in critical)
+                       for i in self.items)
 
     @property
     def has_warnings(self) -> bool:
-        return any(i.status == "warn" for i in self.items)
+        return any(i.status in ("warn", "error") for i in self.items)
 
     def add(self, check: str, status: str, value: Optional[float] = None, detail: str = "") -> None:
         self.items.append(ValidationItem(check, status, value, detail))
@@ -143,21 +145,12 @@ def validate_structure(
         except Exception as err:
             rep.add("composition_drift", "error", detail=str(err))
 
-    # --- charge balance (warn-only) ---
+    # Chemical feasibility is diagnostic and may be inconclusive.
     try:
-        from pymatgen.core import Composition
-        comp = structure.composition
-        guesses = comp.oxi_state_guesses(max_sites=-1) if len(comp) <= 8 else []
-        is_metal_only = all(el.is_metal or el.is_metalloid for el in comp.elements)
-        if is_metal_only:
-            rep.add("charge_balance", "warn",
-                    detail="metal/intermetallic — charge balance not applicable (skipped)")
-        elif guesses:
-            rep.add("charge_balance", "pass",
-                    value=float(guesses[0].get("charge", 0.0)) if isinstance(guesses[0], dict) else 0.0)
-        else:
-            rep.add("charge_balance", "warn",
-                    detail="no plausible oxidation-state assignment (may be false negative)")
+        from .evidence import charge_evidence
+        evidence = charge_evidence(structure.composition)
+        rep.add("charge_balance", "pass" if evidence["status"] == "pass" else "warn",
+                detail=f"{evidence['status']}: {evidence['reason']}")
     except Exception as err:
         rep.add("charge_balance", "error", detail=str(err))
 

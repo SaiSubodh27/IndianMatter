@@ -135,32 +135,35 @@ def warren_cowley_deviation(
     Random decoration gives alpha=0 at every shell; a clustered or ordered
     decoration moves alpha away from 0.  Lower score = more random = better SQS.
     """
-    sub = set(sublattice)
+    shells = _directed_shells(structure, sublattice, max_dist)
+    return _shell_score(shells, len(sublattice), dopant_indices)
+
+
+def _directed_shells(structure, sublattice, cutoff):
+    """Include every periodic image, including nonzero self images."""
+    indices = list(sublattice)
+    start, end, _, distances = structure.get_neighbor_list(cutoff, sites=[structure[i] for i in indices])
+    allowed = set(indices)
+    shells = {}
+    for i, j, d in zip(start, end, distances):
+        if j in allowed and d > 1e-8:
+            shells.setdefault(round(float(d), 4), []).append((indices[i], int(j)))
+    return shells
+
+
+def _shell_score(shells, size, dopant_indices):
     dop = set(dopant_indices)
-    x = len(dop) / max(1, len(sublattice))
+    x = len(dop) / max(1, size)
     if x <= 0 or x >= 1:
         return 0.0
+    deviation = 0.0
+    for edges in shells.values():
+        anchored = [j for i, j in edges if i in dop]
+        if anchored:
+            probability = sum(j in dop for j in anchored) / len(anchored)
+            deviation += abs(1 - probability / x)
+    return deviation
 
-    # Bin pair distances into shells (0.5 A bins).
-    shells: Dict[int, List[int]] = {}
-    ii, jj = _pair_shells(structure, sublattice, max_dist)
-    for i, j in zip(ii, jj):
-        d = structure.get_distance(i, j)
-        shell = int(round(d / 0.5))
-        shells.setdefault(shell, [0, 0])  # [dopant-anchored pairs, dd pairs]
-        if i in dop or j in dop:
-            shells[shell][0] += 1
-            if i in dop and j in dop:
-                shells[shell][1] += 1
-
-    dev = 0.0
-    for shell, (anchored, dd) in shells.items():
-        if anchored == 0:
-            continue
-        p = dd / anchored
-        alpha = 1.0 - p / x
-        dev += abs(alpha)
-    return dev
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -228,12 +231,13 @@ def build_sqs(
 ) -> List[Representation]:
     """Generate SQS-style decorations and score each by SRO deviation."""
     pool = _substitution_pool(base_structure, sublattice, dopant_element, host_element)
+    shells = _directed_shells(base_structure, pool, max_dist)
     reps: List[Representation] = []
     for s in range(n_seeds):
         rng = np.random.RandomState(seed + s)
         cand = _redecorate(base_structure, pool, dopant_element, host_element, n_dopant, rng)
         dop_idx, _ = _dopant_partition(cand, pool, dopant_element)
-        score = warren_cowley_deviation(cand, pool, dop_idx, max_dist=max_dist)
+        score = _shell_score(shells, len(pool), dop_idx)
         reps.append(Representation(
             mode="sqs", structure=cand, seed=seed + s, score=score,
             score_metric="warren_cowley_L1 (lower=more random)",
@@ -261,13 +265,14 @@ def build_enumerate(
     if n_configs > max_configs:
         return build_sqs(base_structure, sublattice, dopant_element, host_element,
                          n_dopant, n_seeds=min(8, max_configs))
+    shells = _directed_shells(base_structure, pool, max_dist)
     reps: List[Representation] = []
     for k, combo in enumerate(itertools.combinations(pool, n_dopant)):
         cand = base_structure.copy()
         cs = set(combo)
         for i in pool:
             cand.replace(i, dopant_element if i in cs else host_element)
-        score = warren_cowley_deviation(cand, pool, list(combo), max_dist=max_dist)
+        score = _shell_score(shells, len(pool), list(combo))
         reps.append(Representation(
             mode="enumerate", structure=cand, seed=k, score=score,
             score_metric="warren_cowley_L1 (lower=more random)",
@@ -323,6 +328,7 @@ def sweep_representations(
     seed: int = 0,
     k: int = 3,
     oxi_map: Optional[Dict[str, int]] = None,
+    requested_fraction=None,
 ) -> List[Tuple[Structure, Dict[str, Any]]]:
     """Re-decorate an already-doped structure into the requested representation.
 
@@ -366,39 +372,23 @@ def sweep_representations(
            for site in work for sp in site.species.keys()):
         _strip_oxidation(work)             # uniform plain-element outputs
 
-    # substitution pool = sites holding host or dopant; fractional sites count
-    # through their occupancy so a VCA base yields the same integer n_dopant
-    # that its average composition implies.
-    pool = [i for i, s in enumerate(work)
-            if any(sp.symbol in (host, dopant) for sp in s.species.elements)]
-    dop_occ = 0.0
-    for i in pool:
-        dop_occ += sum(amt for sp, amt in work[i].species.items()
-                       if sp.symbol == dopant)
-    n_dopant = int(round(dop_occ))
-    if not pool or not (0 < n_dopant < len(pool)):
-        raise ValueError(
-            f"pool of {host}/{dopant} sites is unusable: pool={len(pool)}, "
-            f"n_dopant={n_dopant} (need 0 < n_dopant < pool)")
-    x_sub = dop_occ / len(pool)
-
-    if mode == "vca":
-        from .doping_toolkit import make_vca
-        undone = work.copy()
-        for i in pool:
-            undone.replace(i, host)        # undo any discrete substitution
-        s = make_vca(undone, host, dopant, x_sub)
-        return [(s, {"x_sub": x_sub,
-                     "note": "single disordered average; K not applicable"})]
-
     if not work.is_ordered:
-        # fractional base for a discrete engine: pick a seeded starting
-        # decoration (the engines replace every pool site anyway; ewald_mc
-        # anneals from wherever it starts).
+        if mode == "vca":
+            return [(base.copy(), {"note": "preserved fractional sites on the selected orbit"})]
+        from .candidate_search import plan_decoration
+        work, pool, n_dopant, _ = plan_decoration(work, host, dopant, requested_fraction=requested_fraction)
         rng = np.random.RandomState(seed)
-        chosen = set(rng.choice(pool, size=n_dopant, replace=False).tolist())
-        for i in pool:
-            work.replace(i, dopant if i in chosen else host)
+        work = _redecorate(work, pool, dopant, host, n_dopant, rng)
+    else:
+        pool = _substitution_pool(work, range(len(work)), dopant, host)
+        n_dopant = sum(work[i].specie.symbol == dopant for i in pool)
+        if not 0 < n_dopant < len(pool):
+            raise ValueError("no mixed substitution pool")
+        if mode == "vca":
+            average = work.copy()
+            for i in pool:
+                average.replace(i, {host: 1 - n_dopant / len(pool), dopant: n_dopant / len(pool)})
+            return [(average, {"x_sub": n_dopant / len(pool)})]
 
     if mode == "enumeration":
         reps = build_enumerate(work, pool, dopant, host, n_dopant)
@@ -426,7 +416,7 @@ def sweep_representations(
     charged.add_oxidation_state_by_element(oxi_map)
     outs: List[Tuple[Structure, Dict[str, Any]]] = []
     for j in range(k):
-        s, e = ewald_monte_carlo(charged, host, dopant, n_dopant, seed=seed + j)
+        s, e = ewald_monte_carlo(charged, host, dopant, n_dopant, seed=seed + j, eligible_indices=pool)
         _strip_oxidation(s)
         outs.append((s, {"rank": j + 1, "seed": seed + j, "ewald_energy": e}))
     return outs
