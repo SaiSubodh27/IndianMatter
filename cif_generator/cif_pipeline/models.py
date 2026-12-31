@@ -22,7 +22,7 @@ from pymatgen.core import Structure
 
 # Bump to invalidate every cached result (cache keys bind this constant).
 # See cache.py — a key changes ⇒ old L2 entries become stale (purgeable).
-PIPELINE_VERSION = "1.0.0"
+PIPELINE_VERSION = "1.1.0"
 
 
 @dataclass

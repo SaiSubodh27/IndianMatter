@@ -523,6 +523,18 @@ def run_pipeline(
         ms=(time.perf_counter() - _t) * 1000,
         data={"host_formula": doping_spec.host_formula},
     )
+    try:
+        from .candidate_search import radius_evidence
+        evidence = radius_evidence(parent_structure, doping_spec.host_site_species,
+                                   doping_spec.dopant_species)
+        trace.record("S8_site_evidence", "ok", data={
+            "requested_host": doping_spec.host_site_species,
+            "dopant": doping_spec.dopant_species, "orbits": evidence,
+            "decisions": list(doping_spec.provenance),
+            "note": "Approximate anion-shell coordination; oxidation states use defaults.",
+        })
+    except Exception as err:
+        trace.record("S8_site_evidence", "warn", message=f"Site evidence unavailable: {type(err).__name__}")
 
     # QA §6.1 (regression guard): wrap apply_doping_with_validation in try/except
     # so that invalid host_site_species values or other ValueError from doping.py
@@ -657,6 +669,30 @@ def run_pipeline(
     # compare the average structure against disordered (COD) references.
     vca_cif_string = None if doped_structure.is_ordered else structure_to_cif(doped_structure)
     enumerated_configs = None
+    if ordered_output and not doped_structure.is_ordered and doped_validation.is_valid:
+        if doping_spec.co_dopants:
+            trace.skipped("S9_candidate_search", "Co-doping requires the existing ordering path.")
+        else:
+            _search_start = time.perf_counter()
+            try:
+                from .candidate_search import select_candidate
+                _reps, _search_info = select_candidate(
+                    doped_structure, doping_spec.host_site_species,
+                    doping_spec.dopant_species, seed=int(seed or 0))
+                doped_structure = _reps[0].structure
+                doped_representation = _search_info["method"]
+                if n_configs and n_configs > 1:
+                    enumerated_configs = [
+                        {"rank": i + 1, "score": r.score, "cif_string": structure_to_cif(r.structure)}
+                        for i, r in enumerate(_reps[:int(n_configs)])
+                    ]
+                trace.record("S9_candidate_search", "ok",
+                             ms=(time.perf_counter() - _search_start) * 1000,
+                             data=_search_info)
+            except Exception as err:
+                trace.record("S9_candidate_search", "warn",
+                             ms=(time.perf_counter() - _search_start) * 1000,
+                             message=f"Candidate search unavailable ({type(err).__name__}: {err}); using existing ordering.")
     if not doped_structure.is_ordered and ordered_output:
         _t_order = time.perf_counter()
         try:

@@ -128,6 +128,13 @@ def _recommend_site_for_dopant(
     # Get recommendation
     rec = recommend_site(dopant, formula, host_site)
 
+    # Include measured coordination and radius evidence in the site decision.
+    try:
+        from .candidate_search import radius_evidence
+        radius_rows = {r["site_index"]: r for r in radius_evidence(structure, host_site, dopant)}
+    except Exception:
+        radius_rows = {}
+
     # Build site options with coordination info
     options = []
     for i in candidate_indices:
@@ -145,9 +152,14 @@ def _recommend_site_for_dopant(
         elif cn == 6:
             cn_label = " [octahedral, B-site]"
 
+        radius = radius_rows.get(i, {}).get("radius") or {}
+        mismatch = radius.get("mismatch")
+        radius_label = (f", Shannon mismatch {mismatch:.1%}"
+                        if mismatch is not None and radius.get("r_dopant") and radius.get("r_host")
+                        else ", Shannon comparison unavailable")
         options.append(
             f"Site {i}: {site.species_string} at "
-            f"{site.frac_coords.round(3)}{cn_label}"
+            f"{site.frac_coords.round(3)}{cn_label}{radius_label}"
         )
 
     # If auto-assignable, check which candidate matches the recommendation

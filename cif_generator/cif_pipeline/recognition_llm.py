@@ -45,11 +45,27 @@ _PROMPT = (
 )
 
 
+def llm_settings() -> tuple[str, str, str]:
+    """Resolve an explicitly selected provider or the existing custom endpoint."""
+    provider = os.getenv("LLM_PROVIDER", "").strip().lower()
+    presets = {
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "grok": "https://api.grok.com/v1",
+    }
+    if provider and provider not in presets:
+        return "", "", ""
+    base = (os.getenv("LLM_API_BASE") or "").strip().rstrip("/")
+    return (presets.get(provider, "") if provider else base,
+            (os.getenv("LLM_MODEL") or "").strip(),
+            (os.getenv("LLM_API_KEY") or "").strip())
+
+
 def llm_enabled() -> bool:
     return (
         os.getenv("LLM_RECOGNITION", "off").strip().lower() == "on"
-        and bool((os.getenv("LLM_API_BASE") or "").strip())
-        and bool((os.getenv("LLM_MODEL") or "").strip())
+        and bool(llm_settings()[0])
+        and bool(llm_settings()[1])
+        and (not os.getenv("LLM_PROVIDER", "").strip() or bool(llm_settings()[2]))
     )
 
 
@@ -59,9 +75,7 @@ def _call_llm(prompt: str) -> str:
     Module-level so tests can monkeypatch it — no network in unit tests.
     """
     import requests
-    base = os.getenv("LLM_API_BASE", "").strip().rstrip("/")
-    model = os.getenv("LLM_MODEL", "").strip()
-    api_key = (os.getenv("LLM_API_KEY") or "").strip()
+    base, model, api_key = llm_settings()
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -76,6 +90,7 @@ def _call_llm(prompt: str) -> str:
         try:
             resp = requests.post(f"{base}/chat/completions", headers=headers,
                                  json=body, timeout=_TIMEOUT_S)
+            resp.raise_for_status()
             payload = resp.json()
             choice = payload["choices"][0]
             if choice.get("finish_reason") == "length":
@@ -83,8 +98,8 @@ def _call_llm(prompt: str) -> str:
             return choice["message"]["content"] or ""
         except Exception as err:
             last_err = err
-            log.debug(f"[llm] attempt {attempt+1} failed: {err}")
-    raise RuntimeError(f"LLM unreachable after {_MAX_RETRIES + 1} attempts: {last_err}")
+            log.debug("[llm] attempt %s failed (%s)", attempt + 1, type(err).__name__)
+    raise RuntimeError(f"LLM unavailable after {_MAX_RETRIES + 1} attempts") from None
 
 
 def _parse_reply(content: str) -> Optional[Dict[str, Any]]:
@@ -123,7 +138,8 @@ def llm_resolve(text: str) -> Optional[Dict[str, Any]]:
     if not llm_enabled() or not (text or "").strip():
         return None
 
-    key = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
+    base, model, _ = llm_settings()
+    key = hashlib.sha256(json.dumps([base, model, text.strip()]).encode("utf-8")).hexdigest()
     if key in _CACHE:
         return _CACHE[key]
 
