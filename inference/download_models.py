@@ -1,12 +1,27 @@
 """Download pinned checkpoints from the IndianMatter Hugging Face repository."""
 import argparse
-import json
 from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 
 ROOT = Path(__file__).resolve().parent
-MANIFEST = json.loads((ROOT / "model_manifest.json").read_text(encoding="utf-8"))
+MANIFEST = {'repo_id': 'SaiSubodh/indianmatter-models',
+ 'revision': 'dc79b04bc3dbb800d278908cda70d710fdbad30f',
+ 'profiles': {'ioncast': ['ioncast/v5_base_models.pkl',
+                          'ioncast/v5_model2_A.pkl',
+                          'ioncast/v5_meta_model.pkl',
+                          'ioncast/v5_mlp_models.pkl',
+                          'ioncast/v5_quantile_transformer.pkl',
+                          'ioncast/v6_corrector_model.pkl'],
+              'crystalformer': ['crystalformer/mp_e_form.ckpt',
+                                'crystalformer/mp_bandgap.ckpt',
+                                'crystalformer/mp_bulk_modulus.ckpt',
+                                'crystalformer/mp_shear_modulus.ckpt'],
+              'chgnet': ['chgnet/chgnet_model.pt',
+                         'chgnet/chgnet_0.3.0_e29f68s314m37.pth.tar'],
+              'm3gnet': ['m3gnet/model.json', 'm3gnet/model.pt', 'm3gnet/state.pt'],
+              'mace': ['mace/20231203mace128L1_epoch199model'],
+              'crystallm': ['crystallm/crystallm_v1_small/ckpt.pt']}}
 
 
 def main():

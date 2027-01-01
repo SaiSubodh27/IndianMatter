@@ -9,10 +9,6 @@ The inference image runs FastAPI under Gunicorn on Linux. It exposes `POST /heal
 | `api.py` | Registers inference routes only. |
 | `Dockerfile` | Builds the Linux image and starts Gunicorn. |
 | `requirements.txt` | References shared pinned inference dependencies. |
-| `model-downloads.txt` | Human-readable checkpoint download checklist. |
-| `environment.example.txt` | Environment variable template. Copy to `.env.inference` locally. |
-| `compose.yml` | Docker Compose build, ports, environment file and volumes. |
-| `model_manifest.json` | Hugging Face repository, revision and checkpoint groups. |
 | `download_models.py` | Downloads selected groups into `src/checkpoints`. |
 | `src/checkpoints/ioncast` | IonCast v5 ensemble and v6 corrector. |
 | `src/checkpoints/crystalformer` | CrystalFramer property checkpoints. |
@@ -20,7 +16,7 @@ The inference image runs FastAPI under Gunicorn on Linux. It exposes `POST /heal
 
 ## Download checkpoints
 
-The [IndianMatter model repository](https://huggingface.co/SaiSubodh/indianmatter-models/tree/dc79b04bc3dbb800d278908cda70d710fdbad30f) inventory was checked at the revision pinned in the manifest. Review licences and provenance before deployment. From the repository root, install the downloader dependency and fetch the default groups.
+The [IndianMatter model repository](https://huggingface.co/SaiSubodh/indianmatter-models/tree/dc79b04bc3dbb800d278908cda70d710fdbad30f) inventory was checked at the revision pinned in the downloader. Review licences and provenance before deployment. From the repository root, install the downloader dependency and fetch the default groups.
 
 ```sh
 python -m pip install huggingface-hub==0.36.0
@@ -32,22 +28,136 @@ python inference/download_models.py
 | IonCast | `v5_base_models.pkl`, `v5_model2_A.pkl`, `v5_meta_model.pkl`, `v5_mlp_models.pkl`, `v5_quantile_transformer.pkl`, `v6_corrector_model.pkl` | Used by the ionic conductivity predictor. |
 | CrystalFramer | `mp_e_form.ckpt`, `mp_bandgap.ckpt`, `mp_bulk_modulus.ckpt`, `mp_shear_modulus.ckpt` | Requires the matching upstream CrystalFramer Latticeformer checkout and CUDA runtime. Download alone does not enable inference. |
 
-Additional Hub groups can be downloaded with `--profile chgnet`, `--profile m3gnet`, `--profile mace` or `--profile crystallm`. These are optional research artifacts. Their presence does not register a production route or install native runtimes. See the manifest for exact filenames. Use `--profile all` for all listed groups. Only load trusted checkpoints, especially pickle files.
+### Optional checkpoint inventory
 
-## Configure and run
+The downloader stores files under `inference/src/checkpoints/`. The default download includes IonCast and CrystalFramer. The remaining groups are optional research artifacts and require compatible native runtimes and adapters.
 
-Copy `inference/environment.example.txt` to `inference/.env.inference` and fill in the required values. Keep the populated file private. `MONGO_URL` must point to the platform database, and `SECRET_KEY` must match the issuing API. Set `MP_API_KEY` for Materials Project lookups. The template lists optional settings and container path defaults.
+```text
+IndianMatter checkpoint downloads
+Repository: https://huggingface.co/SaiSubodh/indianmatter-models
+Revision: dc79b04bc3dbb800d278908cda70d710fdbad30f
 
-From the repository root, download the checkpoints as described above, then run
+Run from repository root:
+  python -m pip install huggingface-hub==0.36.0
+  python inference/download_models.py
+  python inference/download_models.py --profile chgnet
 
-```sh
-docker compose -f inference/compose.yml up --build -d
-docker compose -f inference/compose.yml logs -f inference
+IONCAST (default)
+  src/checkpoints/ioncast/v5_base_models.pkl
+  src/checkpoints/ioncast/v5_model2_A.pkl
+  src/checkpoints/ioncast/v5_meta_model.pkl
+  src/checkpoints/ioncast/v5_mlp_models.pkl
+  src/checkpoints/ioncast/v5_quantile_transformer.pkl
+  src/checkpoints/ioncast/v6_corrector_model.pkl
+
+CRYSTALFORMER (default)
+  src/checkpoints/crystalformer/mp_e_form.ckpt
+  src/checkpoints/crystalformer/mp_bandgap.ckpt
+  src/checkpoints/crystalformer/mp_bulk_modulus.ckpt
+  src/checkpoints/crystalformer/mp_shear_modulus.ckpt
+
+CHGNET (optional research artifact)
+  src/checkpoints/chgnet/chgnet_model.pt
+  src/checkpoints/chgnet/chgnet_0.3.0_e29f68s314m37.pth.tar
+
+M3GNET (optional research artifact)
+  src/checkpoints/m3gnet/model.json
+  src/checkpoints/m3gnet/model.pt
+  src/checkpoints/m3gnet/state.pt
+
+MACE (optional research artifact)
+  src/checkpoints/mace/20231203mace128L1_epoch199model
+
+CRYSTALLM (optional research artifact)
+  src/checkpoints/crystallm/crystallm_v1_small/ckpt.pt
+
+CrystalFramer also needs its matching upstream CUDA runtime and checkout.
+Optional groups require their own compatible runtimes and adapters.
+Only download trusted artifacts. See README.md for deployment details.
 ```
 
-The Compose file mounts the downloaded checkpoints read-only and uses a private volume for request retention. Stop the service with `docker compose -f inference/compose.yml down`. The image can also be built directly with `docker build -f inference/Dockerfile -t indianmatter-inference .`.
+Use `python inference/download_models.py --profile chgnet` to download a single group, or repeat `--profile` for multiple groups. Use `--profile all` for every group. Only load trusted checkpoints, especially pickle files. CrystalFramer requires its matching upstream Latticeformer checkout and CUDA runtime.
 
-To enable native CrystalFramer, provision the pinned upstream checkout and compatible CUDA dependencies in a derived image, mount the checkout and set `CRYSTALFORMER_REPO_DIR`. The base image is CPU-oriented. Configure GPU access and verify native outputs before production.
+## Environment variables
+
+Create a local, untracked file named `inference/.env.inference` with the following contents. Fill in the required values using your secret manager. `MONGO_URL` must point to the platform database and `SECRET_KEY` must match the issuing API. Never commit real credentials.
+
+```dotenv
+# Save locally as inference/.env.inference and fill in real values.
+# Never commit the populated file. Docker Compose reads it through env_file.
+
+# Required for authenticated /score. Use the same database and JWT key as the platform.
+MONGO_URL=
+MONGO_ACCOUNT_DB_NAME=IndianMaterialsAI
+MONGO_DB_NAME=IndianMaterialsAI
+SECRET_KEY=
+
+# Optional. Required for Materials Project / energy-above-hull lookups.
+MP_API_KEY=
+
+# Optional MongoDB connection timeout in milliseconds.
+MONGO_SERVER_SELECTION_TIMEOUT_MS=10000
+
+# Optional shared prediction cache (the inference score route bypasses it).
+ENABLE_SHARED_PREDICTION_CACHE=false
+
+# Optional private Hugging Face access token for downloading checkpoints.
+# Public downloads do not require this.
+HF_TOKEN=
+
+# Container defaults are set in Dockerfile.
+# IONCAST_MODELS_DIR=/app/inference/src/checkpoints/ioncast
+# CRYSTALFORMER_WEIGHTS_DIR=/app/inference/src/checkpoints/crystalformer
+# INFERENCE_INPUT_DIR=/app/inference/src/data/input
+# CRYSTALFORMER_REPO_DIR=/path/to/mounted/crystalframer
+# CRYSTALFORMER_MODULUS_TRANSFORM=log10
+```
+
+## Build and run
+
+From the repository root, download the checkpoints and run
+
+```sh
+docker build -f inference/Dockerfile -t indianmatter-inference .
+docker run --rm -p 127.0.0.1:5000:5000 --env-file inference/.env.inference \
+  --mount type=bind,source="$(pwd)/inference/src/checkpoints",target=/app/inference/src/checkpoints,readonly \
+  --mount type=volume,source=indianmatter-inputs,target=/app/inference/src/data/input \
+  indianmatter-inference
+```
+
+For Docker Compose, save the following as `inference/compose.yml` locally and run `docker compose -f inference/compose.yml up --build -d`. Stop it with `docker compose -f inference/compose.yml down`.
+
+```yaml
+services:
+  inference:
+    build:
+      context: ..
+      dockerfile: inference/Dockerfile
+    ports:
+      - "127.0.0.1:5000:5000"
+    env_file:
+      - .env.inference
+    volumes:
+      - type: bind
+        source: ./src/checkpoints
+        target: /app/inference/src/checkpoints
+        read_only: true
+      - type: volume
+        source: inference-inputs
+        target: /app/inference/src/data/input
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://localhost:5000/health/hi', method='POST'), timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      start_period: 180s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  inference-inputs:
+```
+
+To enable native CrystalFramer, provision the matching upstream checkout and compatible CUDA dependencies in a derived image, mount the checkout and set `CRYSTALFORMER_REPO_DIR`. The base image is CPU-oriented. Configure GPU access and verify native outputs before production.
 
 Gunicorn uses one Uvicorn ASGI worker. The full platform Dockerfile also uses Gunicorn on port 8000. Increase worker count only after measuring memory and reviewing background job coordination.
 
