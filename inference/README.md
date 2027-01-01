@@ -80,15 +80,36 @@ Use `python inference/download_models.py --profile chgnet` to download a single 
 
 ## IonCast v6, v7 and v8 status
 
-| Version | Purpose | Availability and deployment |
+The [current Hub revision](https://huggingface.co/SaiSubodh/indianmatter-models/tree/4b4f619551d6072de3baf3caccea5b8c093fa41a) was checked separately from the downloader's older pinned revision.
+
+| Version | Published artifacts | Current deployment |
 |---|---|---|
-| v6 | OBLiEx-trained residual correction for the v5 conductivity stack | `ioncast/v6_corrector_model.pkl` is on the pinned Hugging Face revision and is downloaded with the default IonCast group. The predictor applies it when available. |
-| v7 | Formula-based conductivity model designed for transfer to unseen chemical families | The local research folder contains `corrector_v7.py` and `v7_out/corrector_v7.joblib`. The saved bundle contains the model, feature columns and a flag indicating whether a base prediction is required. It is absent from the pinned Hub inventory and is not connected to `/score`. |
-| v8 | Structure-based activation barrier model | The local research folder contains `final_models/v8_models/v8_ea_model.pkl` and `v8_features.json`. Training targets `min_barrier` in eV. Both files and the matching feature extractor are needed. It is absent from the pinned Hub inventory and is not connected to `/score`. |
+| v6 | Both the legacy `ioncast/v6_corrector_model.pkl` and a different retrained model with `v6_features.json` are on the Hub. | The deployed predictor loads the legacy file from its pinned revision. The newer model and schema are not wired in. |
+| v7 | No v7 artifact was found in the current Hub inventory. The local research folder contains `corrector_v7.py` and `v7_out/corrector_v7.joblib`. | No v7 adapter is registered for `/score`. |
+| v8 | `v8_ea_model.pkl`, `v8_features.json`, prediction and feature extraction scripts are published under `ioncast_4models/04_model_v8_pure_ml/`. | The deployed downloader and scoring route do not use v8. It predicts minimum migration barriers in eV. Its published script estimates conductivity using a fixed Arrhenius prefactor. |
 
-The local v7 report lists leave-one-family-out MAE of 2.612 for the selected ridge model and 2.551 for the mean baseline, in log10 conductivity units. This result does not establish improved transfer. The v8 training script uses numeric dataset columns, including properties that may be unavailable from a CIF alone. Verify feature provenance and held-out performance before deployment.
+The v6 model card reports that the original corrector could produce a constant residual, yielding approximately 1.795 × 10^-6 S/cm when added to its static anchor. The newer model has a different SHA-256 and requires its matching feature schema. Its published script defaults missing features to zero, so validate feature coverage before integrating it.
 
-The v7 and v8 artifacts are research files. To deploy them, first validate their input schemas, units, dependencies and independent benchmark results, then add tested inference adapters and publish approved artifacts to the Hub. The current downloader does not download either version.
+The local v7 report lists leave-one-family-out MAE of 2.612 for the selected ridge model and 2.551 for the mean baseline in log10 conductivity units. This result does not establish improved transfer. The v8 training script uses numeric dataset columns, including properties that may be unavailable from a CIF alone. Verify feature provenance and held-out performance before deployment.
+
+### Download the newer research artifacts
+
+These commands download the published v6 and v8 files into the checkpoint directory without changing the production model selection.
+
+```sh
+hf download SaiSubodh/indianmatter-models \
+  --revision 4b4f619551d6072de3baf3caccea5b8c093fa41a \
+  --local-dir inference/src/checkpoints \
+  ioncast_4models/03_model_v6_obliex_corrector/artifacts/v6_corrector_model.pkl \
+  ioncast_4models/03_model_v6_obliex_corrector/artifacts/v6_features.json \
+  ioncast_4models/03_model_v6_obliex_corrector/predict.py \
+  ioncast_4models/04_model_v8_pure_ml/artifacts/v8_ea_model.pkl \
+  ioncast_4models/04_model_v8_pure_ml/artifacts/v8_features.json \
+  ioncast_4models/04_model_v8_pure_ml/extract_v8_features.py \
+  ioncast_4models/04_model_v8_pure_ml/predict.py
+```
+
+The pinned downloader still selects the legacy v6 artifact. Before switching versions, validate the matching feature schemas, units, missing-feature behavior and independent benchmark results. Add tested adapters for v7 and v8 before exposing them through scoring.
 
 ## Environment variables
 
