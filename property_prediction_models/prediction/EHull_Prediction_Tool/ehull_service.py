@@ -28,7 +28,7 @@ from mp_api.client import MPRester
 from pymatgen.core import Structure
 
 log = logging.getLogger("ehull_service")
-DEFAULT_MP_API_KEY = os.environ.get("MP_API_KEY", "UVRcjuj5VZrKy46PcpCVh6bVrl9UVs3f").strip()
+DEFAULT_MP_API_KEY = os.environ.get("MP_API_KEY", "").strip()
 CACHE_DIR = HERE / "mp_cache"
 CACHE_DIR.mkdir(exist_ok=True)
 

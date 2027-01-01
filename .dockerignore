@@ -49,3 +49,5 @@ inference/src/checkpoints/**
 **/*.pem
 **/*.key
 **/*api_key*
+
+**/.env.inference

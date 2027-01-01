@@ -9,6 +9,9 @@ The inference image runs FastAPI under Gunicorn on Linux. It exposes `POST /heal
 | `api.py` | Registers inference routes only. |
 | `Dockerfile` | Builds the Linux image and starts Gunicorn. |
 | `requirements.txt` | References shared pinned inference dependencies. |
+| `model-downloads.txt` | Human-readable checkpoint download checklist. |
+| `environment.example.txt` | Environment variable template. Copy to `.env.inference` locally. |
+| `compose.yml` | Docker Compose build, ports, environment file and volumes. |
 | `model_manifest.json` | Hugging Face repository, revision and checkpoint groups. |
 | `download_models.py` | Downloads selected groups into `src/checkpoints`. |
 | `src/checkpoints/ioncast` | IonCast v5 ensemble and v6 corrector. |
@@ -31,19 +34,20 @@ python inference/download_models.py
 
 Additional Hub groups can be downloaded with `--profile chgnet`, `--profile m3gnet`, `--profile mace` or `--profile crystallm`. These are optional research artifacts. Their presence does not register a production route or install native runtimes. See the manifest for exact filenames. Use `--profile all` for all listed groups. Only load trusted checkpoints, especially pickle files.
 
-## Build and run
+## Configure and run
 
-Build from the repository root so Docker can access shared backend modules.
+Copy `inference/environment.example.txt` to `inference/.env.inference` and fill in the required values. Keep the populated file private. `MONGO_URL` must point to the platform database, and `SECRET_KEY` must match the issuing API. Set `MP_API_KEY` for Materials Project lookups. The template lists optional settings and container path defaults.
+
+From the repository root, download the checkpoints as described above, then run
 
 ```sh
-docker build -f inference/Dockerfile -t indianmatter-inference .
-docker run --rm -p 127.0.0.1:5000:5000 --env-file .env.inference \
-  --mount type=bind,source="$(pwd)/inference/src/checkpoints",target=/app/inference/src/checkpoints,readonly \
-  --mount type=volume,source=indianmatter-inputs,target=/app/inference/src/data/input \
-  indianmatter-inference
+docker compose -f inference/compose.yml up --build -d
+docker compose -f inference/compose.yml logs -f inference
 ```
 
-Provide `MONGO_URL`, `MONGO_ACCOUNT_DB_NAME`, `MONGO_DB_NAME` and a stable `SECRET_KEY` through your secret manager or a local untracked environment file. Never commit credentials. To enable native CrystalFramer, provision the pinned upstream checkout and compatible CUDA dependencies in a derived image, mount the checkout and set `CRYSTALFORMER_REPO_DIR`. The base image is CPU-oriented. Configure GPU access and verify native outputs before production.
+The Compose file mounts the downloaded checkpoints read-only and uses a private volume for request retention. Stop the service with `docker compose -f inference/compose.yml down`. The image can also be built directly with `docker build -f inference/Dockerfile -t indianmatter-inference .`.
+
+To enable native CrystalFramer, provision the pinned upstream checkout and compatible CUDA dependencies in a derived image, mount the checkout and set `CRYSTALFORMER_REPO_DIR`. The base image is CPU-oriented. Configure GPU access and verify native outputs before production.
 
 Gunicorn uses one Uvicorn ASGI worker. The full platform Dockerfile also uses Gunicorn on port 8000. Increase worker count only after measuring memory and reviewing background job coordination.
 

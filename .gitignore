@@ -57,3 +57,6 @@ inference/src/checkpoints/**
 !inference/src/checkpoints/**/.gitkeep
 inference/src/data/input/**
 !inference/src/data/input/.gitkeep
+
+# Local inference credentials
+inference/.env.inference

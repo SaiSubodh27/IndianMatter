@@ -1,0 +1,28 @@
+# Copy this file to inference/.env.inference and fill in real values.
+# Never commit the populated file. Docker Compose reads it through env_file.
+
+# Required for authenticated /score. Use the same database and JWT key as the platform.
+MONGO_URL=
+MONGO_ACCOUNT_DB_NAME=IndianMaterialsAI
+MONGO_DB_NAME=IndianMaterialsAI
+SECRET_KEY=
+
+# Optional. Required for Materials Project / energy-above-hull lookups.
+MP_API_KEY=
+
+# Optional MongoDB connection timeout in milliseconds.
+MONGO_SERVER_SELECTION_TIMEOUT_MS=10000
+
+# Optional shared prediction cache (the inference score route bypasses it).
+ENABLE_SHARED_PREDICTION_CACHE=false
+
+# Optional private Hugging Face access token for downloading checkpoints.
+# Public downloads do not require this.
+HF_TOKEN=
+
+# Container defaults are set in Dockerfile.
+# IONCAST_MODELS_DIR=/app/inference/src/checkpoints/ioncast
+# CRYSTALFORMER_WEIGHTS_DIR=/app/inference/src/checkpoints/crystalformer
+# INFERENCE_INPUT_DIR=/app/inference/src/data/input
+# CRYSTALFORMER_REPO_DIR=/path/to/mounted/crystalframer
+# CRYSTALFORMER_MODULUS_TRANSFORM=log10
