@@ -3,8 +3,7 @@ import { getAccessToken } from "./session";
 
 const RAW_BASE =
   import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_TOPATH_URL ||
-  "http://localhost:8000";
+  "";
 
 export const API_BASE_URL = RAW_BASE.replace(/\/+$/, "");
 
@@ -252,7 +251,7 @@ export async function checkBackendHealth(
   signal?: AbortSignal,
 ): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE_URL}/`, { method: "GET", signal });
+    const response = await fetch(`${API_BASE_URL}/cif/api/health`, { method: "GET", signal });
     return response.ok;
   } catch {
     return false;

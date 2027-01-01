@@ -63,7 +63,7 @@ def _fetch(elements, exclude_elements, is_stable, limit):
         params["filter"] = filter_str
 
     try:
-        resp = requests.get(BASE_URL, params=params, timeout=10)
+        resp = requests.get(BASE_URL, params=params, timeout=25)
         resp.raise_for_status()
         return resp.json()
     except requests.exceptions.RequestException as e:
@@ -152,11 +152,18 @@ def explore_jarvis(
 @router.get("/structure/{jid}")
 def get_jarvis_structure(jid: str):
     try:
-        resp = requests.get(f"{BASE_URL}{jid}", timeout=20)
-        resp.raise_for_status()
-        return resp.json()
+        import re
+        identifier = jid.removeprefix("jarvis-")
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]+", identifier):
+            raise HTTPException(422, "Invalid JARVIS identifier.")
+        response = requests.get(BASE_URL, params={"filter": f'id="{identifier}"'}, timeout=25)
+        response.raise_for_status()
+        for entry in response.json().get("data", []):
+            if entry.get("id") == identifier:
+                return {"data": entry}
+        raise HTTPException(404, "JARVIS structure unavailable.")
     except requests.exceptions.RequestException as e:
-        raise HTTPException(status_code=502, detail=f"JARVIS API request failed: {e}")
+        raise HTTPException(status_code=502, detail="JARVIS structure service unavailable.") from e
 
 
 @router.get("/download/csv")
@@ -190,7 +197,8 @@ def download_csv_jarvis(
         ],
     )
     writer.writeheader()
-    writer.writerows(data)
+    # Cached catalog rows also contain timestamps and internal fields.
+    writer.writerows({key: row.get(key) for key in writer.fieldnames} for row in data)
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),
@@ -201,7 +209,12 @@ def download_csv_jarvis(
 
 @router.get("/download/cif/{jid}")
 def download_cif_jarvis(jid: str):
-    raise HTTPException(
-        status_code=501,
-        detail="CIF export for JARVIS not yet implemented.",
-    )
+    from cif_pipeline.optimade import structure_from_entry
+    entry = get_jarvis_structure(jid)["data"]
+    try:
+        structure = structure_from_entry(entry)
+    except (ValueError, TypeError, IndexError, KeyError) as error:
+        raise HTTPException(422, "JARVIS returned incomplete atomic sites.") from error
+    from fastapi.responses import Response
+    return Response(structure.to(fmt="cif"), media_type="chemical/x-cif",
+                    headers={"Content-Disposition": 'attachment; filename="jarvis.cif"'})

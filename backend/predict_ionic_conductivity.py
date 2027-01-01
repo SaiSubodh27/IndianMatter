@@ -147,7 +147,9 @@ ROOT = Path(__file__).resolve().parent
 WORKSPACE = ROOT.parent
 MODELS_DIR = WORKSPACE / "property_prediction_models" / "pretrained_models"
 if not MODELS_DIR.exists():
-    MODELS_DIR = WORKSPACE / "pretrained_models" 
+    MODELS_DIR = WORKSPACE / "pretrained_models"
+if os.getenv("IONCAST_MODELS_DIR"):
+    MODELS_DIR = Path(os.environ["IONCAST_MODELS_DIR"]).expanduser().resolve()
 DEFAULT_TEMP_K = 298.15
 K_B = 8.617333262145e-5
 

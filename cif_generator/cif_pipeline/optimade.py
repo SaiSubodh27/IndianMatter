@@ -112,14 +112,22 @@ def search_provider(base, formula, max_pages=2, limit=30, session=None):
         raise ValueError("provider must be a configured HTTPS URL")
     client = session or requests
     url = base.rstrip("/") + "/structures"
-    params = {"filter": 'elements HAS ALL ' + ",".join('"' + e + '"' for e in elements)
-              + " AND nelements=" + str(len(elements)), "page_limit": min(limit, 100),
+    broad_filter = 'elements HAS ALL ' + ",".join('"' + e + '"' for e in elements) + " AND nelements=" + str(len(elements))
+    # OPTIMADE reduced formulas use alphabetical element order and omit counts of one.
+    integer_formula, _ = target.get_integer_formula_and_factor(max_denominator=100)
+    amounts = Composition(integer_formula).get_el_amt_dict()
+    reduced = "".join(symbol + (str(int(n)) if n != 1 else "") for symbol, n in sorted(amounts.items()))
+    exact_filter = 'chemical_formula_reduced = "' + reduced + '"' if sum(amounts.values()) <= 1000 else broad_filter
+    params = {"filter": exact_filter, "page_limit": min(limit, 100),
               "response_fields": "lattice_vectors,cartesian_site_positions,species_at_sites,species,dimension_types"}
     records, rejected, pages = [], 0, 0
     status = "NO_MATCH"
     try:
         for _ in range(max_pages):
             response = client.get(url, params=params, timeout=(5, 15), allow_redirects=False)
+            if response.status_code in (400, 422) and params and params.get("filter") == exact_filter and exact_filter != broad_filter:
+                params = {**params, "filter": broad_filter}
+                response = client.get(url, params=params, timeout=(5, 15), allow_redirects=False)
             if response.status_code in (401, 403):
                 status = "ACCESS_RESTRICTED"
                 break

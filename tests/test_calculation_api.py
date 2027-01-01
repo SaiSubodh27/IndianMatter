@@ -17,6 +17,8 @@ def api(monkeypatch):
     monkeypatch.setenv("MONGO_URL", "invalid://offline")
     from api import calculator_router as calc
     import materials_db_service as store
+    import database
+    monkeypatch.setattr(database, "db", None)  # Never access live caches in unit tests.
 
     monkeypatch.setattr(calc, "MATERIALS_DB_ENABLED", False)
     monkeypatch.setattr(calc, "CRYSTALFORMER_LOADED", False)
@@ -24,6 +26,8 @@ def api(monkeypatch):
     monkeypatch.setattr(calc, "BATCH_JOBS", {})
     app = FastAPI()
     app.include_router(calc.router)
+    # Exercise prediction logic with an isolated authenticated test identity.
+    app.dependency_overrides[calc.get_current_user] = lambda: {"_id": "test-user", "email": "test@example.org"}
     return TestClient(app), calc, store
 
 
@@ -79,31 +83,34 @@ def test_ionic_alias_uses_energy_and_reuses_inference(api, cif, monkeypatch):
 
 
 def test_structure_temperature_and_property_selection_control_reuse(api, cif, monkeypatch):
-    client, calc, store = api
-    documents = []
-
-    def find_one(query, **kwargs):
-        return next((dict(doc) for doc in documents if all(doc.get(k) == v for k, v in query.items())), None)
-
-    def upsert(query, update, **kwargs):
-        doc = find_one(query) or {"_id": len(documents)}
-        doc.update(update["$set"])
-        documents.append(doc)
-        return {"_id": doc["_id"]}
-
-    collection = SimpleNamespace(find_one=find_one, find_one_and_update=upsert)
-    monkeypatch.setattr(store, "predictions_collection", collection)
-    monkeypatch.setattr(calc, "MATERIALS_DB_ENABLED", True)
+    client, _, _ = api
+    import database
+    class Collection:
+        def __init__(self):
+            self.docs = {}
+        def find(self, query):
+            if "_id" not in query:
+                return EmptyCursor()
+            return [d for k, d in self.docs.items()
+                    if k in query["_id"]["$in"] and d["owner"] == query["owner"]]
+        def replace_one(self, query, doc, **kwargs):
+            self.docs[query["_id"]] = doc
+    class EmptyCursor(list):
+        def limit(self, n): return self[:n]
+    class Database:
+        def __init__(self): self.collections = {}
+        def __getitem__(self, name):
+            return self.collections.setdefault(name, Collection())
+    monkeypatch.setattr(database, "db", Database())
     first = predict(client, cif, "volume,density").json()
-    assert not first.get("cached_from_db")
-    assert predict(client, cif, "density,volume").json()["cached_from_db"]
-    assert not predict(client, cif, "volume,density", temperature=400).json().get("cached_from_db")
-    assert not predict(client, cif, "volume").json().get("cached_from_db")
+    assert first["cache"]["reused"] == 0
+    assert predict(client, cif, "density,volume").json()["cache"]["reused"] == 2
+    assert predict(client, cif, "volume,density", temperature=400).json()["cache"]["reused"] == 0
+    assert predict(client, cif, "volume").json()["cache"]["reused"] == 1
     other = Structure(Lattice.cubic(5), ["Li"], [[0, 0, 0]]).to(fmt="cif")
     changed = predict(client, other, "volume,density").json()
+    assert changed["cache"]["reused"] == 0
     assert changed["properties"]["volume"]["value"] == pytest.approx(125)
-    assert len(documents) == 4
-    assert store.compute_cif_hash("1 23") != store.compute_cif_hash("12 3")
 
 
 def test_batch_duplicate_archive_entries_and_failures(api, cif):
@@ -240,3 +247,11 @@ def test_zero_band_gap_and_false_stability_are_valid_results(api, cif, monkeypat
     assert result["is_stable"]["value"] is False
     assert all(prop["status"] == "calculated" for prop in result.values())
     service.predict.assert_called_once()
+
+
+def test_prediction_requires_authentication(api):
+    _, calc, _ = api
+    app = FastAPI()
+    app.include_router(calc.router)
+    response = predict(TestClient(app), "invalid", "density")
+    assert response.status_code == 401

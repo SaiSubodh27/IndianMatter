@@ -374,7 +374,7 @@ export default function CIFGenerationPage() {
     setLiveSeconds("0.00");
 
     clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
+    timerRef.current = window.setInterval(() => {
       const elapsed = ((performance.now() - startTimeRef.current) / 1000).toFixed(2);
       setLiveSeconds(elapsed);
     }, 60);

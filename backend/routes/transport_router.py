@@ -1,3 +1,4 @@
+from starlette.concurrency import run_in_threadpool
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
@@ -19,8 +20,11 @@ except Exception as e:
     print(f"WARNING: Could not load v5 models: {e}")
 
 def predict_conductivity_from_path(file_path: str, temperature: float):
-    if not MODELS_LOADED:
-        raise Exception("Prediction models are not loaded on the server.")
+    from material_lookup import lookup_from_app
+    measured = lookup_from_app(Path(file_path).read_text(encoding="utf-8"), temperature)
+    if measured.get("status") == "matched":
+        return {**measured, "status": "success", "ea": None}
+
 
     try:
         from predict_ionic_conductivity import predict_one, AlignOpts
@@ -28,7 +32,10 @@ def predict_conductivity_from_path(file_path: str, temperature: float):
         from backend.predict_ionic_conductivity import predict_one, AlignOpts
         
     opts = AlignOpts(strict=False)
-    pred = predict_one(Path(file_path), temperature, IONIC_MODELS, apply_corrector=True, opts=opts)
+    try:
+        pred = predict_one(Path(file_path), temperature, IONIC_MODELS, apply_corrector=True, opts=opts)
+    except (ValueError, IndexError) as exc:
+        raise HTTPException(422, "Unable to calculate transport for this CIF.") from exc
     
     mat = pred["material"]
     cond = pred["conductivity"]
@@ -59,8 +66,7 @@ async def predict_conductivity(
 ):
     if not file.filename or not file.filename.lower().endswith(".cif"):
         raise HTTPException(status_code=400, detail="Only .cif files are supported.")
-    if not MODELS_LOADED:
-        raise HTTPException(status_code=503, detail="Ionic transport models are unavailable.")
+
 
     # Give simultaneous uploads independent paths, and close before reopening on Windows.
     with TemporaryDirectory() as folder:
@@ -68,4 +74,4 @@ async def predict_conductivity(
         with path.open("wb") as temp:
             while chunk := await file.read(1024 * 1024):
                 temp.write(chunk)
-        return predict_conductivity_from_path(str(path), temperature)
+        return await run_in_threadpool(predict_conductivity_from_path, str(path), temperature)

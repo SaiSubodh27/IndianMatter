@@ -13,7 +13,7 @@ export type ToPathResponse = {
 };
 
 const topathUrl = (
-  import.meta.env.VITE_TOPATH_URL || "http://localhost:8000"
+  import.meta.env.VITE_TOPATH_URL || ""
 ).replace(/\/$/, "");
 
 export async function askToPath(

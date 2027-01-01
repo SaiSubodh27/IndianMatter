@@ -21,6 +21,11 @@ import {
   CheckCircle2,
   Loader2,
   Sparkles,
+  Boxes,
+  Network,
+  Layers3,
+  Orbit,
+  Hexagon,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 
@@ -33,7 +38,7 @@ const exploreMaterials = [
     formula: "NMC",
     fullName: "Lithium Nickel Manganese Cobalt Oxide",
     structure: "Layered Oxide",
-    image: "/assets/mineral_nmc.png",
+    image: "/assets/illustrations/nmc.webp",
     features: [
       "High energy density",
       "Good cycling performance",
@@ -46,7 +51,7 @@ const exploreMaterials = [
     formula: "LFP",
     fullName: "Lithium Iron Phosphate",
     structure: "Olivine Structure",
-    image: "/assets/mineral_lfp.png",
+    image: "/assets/illustrations/lfp.webp",
     features: ["Thermal stable", "Long cycle life", "Cost effective & safe"],
     detailsUrl: "/app/materials",
   },
@@ -55,7 +60,7 @@ const exploreMaterials = [
     formula: "LiCoO₂",
     fullName: "Lithium Cobalt Oxide",
     structure: "Layered Oxide",
-    image: "/assets/mineral_licoo2.png",
+    image: "/assets/illustrations/licoo2.webp",
     popular: true,
     features: [
       "High energy density",
@@ -69,7 +74,7 @@ const exploreMaterials = [
     formula: "LMO",
     fullName: "Lithium Manganese Oxide",
     structure: "Spinel Structure",
-    image: "/assets/mineral_lmo.png",
+    image: "/assets/illustrations/lmo.webp",
     features: [
       "High power capability",
       "Cost effective",
@@ -82,7 +87,7 @@ const exploreMaterials = [
     formula: "NCA",
     fullName: "Lithium Nickel Cobalt Aluminium Oxide",
     structure: "Layered Oxide",
-    image: "/assets/mineral_nca.png",
+    image: "/assets/illustrations/nca.webp",
     features: [
       "High energy density",
       "Good thermal stability",
@@ -96,7 +101,7 @@ const databases = [
   {
     id: "mp",
     name: "Materials Project",
-    image: "/assets/db_mp.png",
+    icon: Boxes,
     tagline: "Open-access computed material properties using DFT.",
     scope: "Structural, electronic, magnetic properties",
     org: "UC Berkeley & LBNL",
@@ -106,7 +111,7 @@ const databases = [
   {
     id: "oqmd",
     name: "OQMD",
-    image: "/assets/db_oqmd.png",
+    icon: Layers3,
     tagline: "Open Quantum Materials Database for computed materials data.",
     scope: "Thermodynamic, stability, structural properties",
     org: "Caltech & Northwestern",
@@ -115,7 +120,7 @@ const databases = [
   {
     id: "jarvis",
     name: "JARVIS",
-    image: "/assets/db_jarvis.png",
+    icon: Network,
     tagline: "Joint Automated Repository for Various Integrated Simulations.",
     scope: "DFT, ML-ready data, high-throughput APIs",
     org: "NIST",
@@ -124,7 +129,7 @@ const databases = [
   {
     id: "aflow",
     name: "AFLOW",
-    image: "/assets/db_aflow.png",
+    icon: Hexagon,
     tagline: "High-throughput computational materials database.",
     scope: "Properties, phase diagrams & dependencies",
     org: "Duke University",
@@ -133,7 +138,7 @@ const databases = [
   {
     id: "nomad",
     name: "NOMAD",
-    image: "/assets/db_nomad.png",
+    icon: Orbit,
     tagline: "The FAIR data platform for materials science.",
     scope: "DFT, experimental, simulation repository",
     org: "EuroHPC & Max Planck",
@@ -199,6 +204,10 @@ export default function LandingPage() {
   // Ultra-smooth cross-browser scrolling engine using requestAnimationFrame
   // Guarantees smooth easing animation even if the user's OS or browser has reduced motion or native smooth scroll disabled
   const smoothScrollTo = (targetPosition: number, duration = 650) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      window.scrollTo(0, targetPosition);
+      return;
+    }
     const startPosition =
       window.scrollY ||
       window.pageYOffset ||
@@ -308,7 +317,7 @@ export default function LandingPage() {
 
   // Automatic scrolling from left to right: card to card with pause-on-hover
   useEffect(() => {
-    if (isCarouselHovered) return;
+    if (isCarouselHovered || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const interval = setInterval(() => {
       setExploreIdx((prev) => (prev + 1) % exploreMaterials.length);
     }, 3800);
@@ -392,7 +401,7 @@ export default function LandingPage() {
 
           {/* Desktop nav */}
           <nav
-            className="hidden md:flex items-center gap-6 lg:gap-8"
+            className="hidden lg:flex items-center gap-1 xl:gap-8"
             aria-label="Main navigation"
           >
             {navLinks.map(({ href, label }) => {
@@ -551,7 +560,7 @@ export default function LandingPage() {
             )}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#1A1A1A] hover:bg-[#F2F2F0] transition-colors"
+              className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#1A1A1A] hover:bg-[#F2F2F0] transition-colors"
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileMenuOpen}
             >
@@ -562,7 +571,7 @@ export default function LandingPage() {
 
         {/* Mobile menu */}
         {mobileMenuOpen && (
-          <div className="md:hidden bg-white border-t border-[#EBEBEB] px-6 py-5 space-y-1">
+          <div className="lg:hidden bg-white border-t border-[#EBEBEB] px-6 py-5 space-y-1">
             {navLinks.map(({ href, label }) => {
               const isRoute = href.startsWith("/");
               const linkClasses = `flex items-center py-2.5 px-3 rounded-lg text-[15px] font-medium transition-colors ${!isRoute && activeSection === href.slice(1)
@@ -678,7 +687,7 @@ export default function LandingPage() {
       ═══════════════════════════════════════════════════════════ */}
       <section
         id="home"
-        className="relative max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-16 pt-20 pb-14 lg:pt-28 lg:pb-18 min-h-[540px] lg:min-h-[600px] flex items-center overflow-hidden"
+        className="relative max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-16 pt-24 pb-4 lg:pt-28 lg:pb-14 lg:min-h-[540px] lg:min-h-[600px] flex flex-col items-stretch lg:flex-row lg:items-center overflow-hidden"
       >
         {/* Soft atmospheric background glow */}
         <div
@@ -693,7 +702,7 @@ export default function LandingPage() {
         {/* Integrated Background Video Layer (4-Edge Seamless Fade & Natural Left-to-Right Emergence) */}
         <div
           aria-hidden="true"
-          className="absolute right-0 top-0 bottom-0 w-full md:w-[68%] lg:w-[60%] xl:w-[56%] h-full pointer-events-none select-none z-0 overflow-hidden flex items-center justify-center"
+          className="relative order-2 mt-3 h-40 w-full lg:absolute lg:order-none lg:mt-0 lg:right-0 lg:top-0 lg:bottom-0 lg:w-[60%] lg:w-[60%] xl:w-[56%] lg:h-full pointer-events-none select-none z-0 overflow-hidden flex items-center justify-center"
           style={{
             maskImage:
               "linear-gradient(to right, transparent 0%, transparent 6%, rgba(0,0,0,0.15) 20%, rgba(0,0,0,0.50) 38%, rgba(0,0,0,0.85) 58%, black 76%, rgba(0,0,0,0.8) 88%, rgba(0,0,0,0.3) 95%, transparent 100%), linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.4) 6%, black 18%, black 82%, rgba(0,0,0,0.4) 94%, transparent 100%)",
@@ -730,7 +739,7 @@ export default function LandingPage() {
         </div>
 
         {/* Hero Left Content */}
-        <div className="relative z-10 max-w-[580px] space-y-7 py-4">
+        <div className="relative order-1 lg:order-none z-10 max-w-[580px] space-y-5 md:space-y-7 py-4">
 
           <h1 className="text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-headline font-bold text-[#1A1A1A] tracking-tight leading-[1.02]">
             Indian<span style={{ color: "#D47E30" }}>Matter</span>
@@ -748,7 +757,7 @@ export default function LandingPage() {
             <span className="text-[#D77B2B] font-medium">computational validation</span>, accelerating materials research and innovation.
           </p>
 
-          <div className="flex flex-wrap items-center gap-4 pt-2">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4 pt-2">
             <button
               type="button"
               onClick={() => {
@@ -758,7 +767,7 @@ export default function LandingPage() {
                   navigate("/signin?redirect=/app");
                 }
               }}
-              className="inline-flex items-center gap-2.5 text-white text-[15px] font-medium px-8 py-3.5 rounded-full transition-all duration-120 active:scale-95 cursor-pointer"
+              className="inline-flex items-center gap-2.5 text-white text-sm sm:text-[15px] font-medium px-4 sm:px-8 py-3.5 rounded-full transition-all duration-120 active:scale-95 cursor-pointer"
               style={{
                 backgroundColor: "#D47E30",
                 boxShadow: "0 10px 28px rgba(212,126,48,0.32)",
@@ -779,14 +788,14 @@ export default function LandingPage() {
             <a
               href="#explore"
               onClick={(e) => scrollToSection(e, "explore")}
-              className="inline-flex items-center gap-2 text-[#3D3D3D] text-[15px] font-medium px-7 py-3.5 rounded-full bg-white border border-[#EBEBEB] hover:border-[#D47E30] hover:text-[#D47E30] transition-all duration-120 shadow-soft"
+              className="inline-flex items-center gap-2 text-[#3D3D3D] text-sm sm:text-[15px] font-medium px-4 sm:px-7 py-3.5 rounded-full bg-white border border-[#EBEBEB] hover:border-[#D47E30] hover:text-[#D47E30] transition-all duration-120 shadow-soft"
             >
               Try It <ArrowRight size={15} />
             </a>
           </div>
 
           {/* Micro social proof */}
-          <div className="flex items-center gap-4 pt-4 text-[12px] text-[#9A9A9A]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-4 pt-4 text-[12px] text-[#777]">
             <span className="flex items-center gap-1.5">
               <Database size={13} style={{ color: "#D47E30" }} />5 Scientific
               Databases
@@ -859,7 +868,7 @@ export default function LandingPage() {
 
           {/* Cards Carousel: Auto-scrolling left-to-right with front & back card depth and transition effects */}
           <div
-            className="relative w-full max-w-6xl mx-auto h-[540px] sm:h-[570px] flex items-center justify-center select-none"
+            className="relative w-full max-w-6xl mx-auto h-[470px] sm:h-[570px] flex items-center justify-center select-none"
             style={{ perspective: "1200px" }}
             onMouseEnter={() => setIsCarouselHovered(true)}
             onMouseLeave={() => setIsCarouselHovered(false)}
@@ -924,7 +933,8 @@ export default function LandingPage() {
                   onClick={() => {
                     if (!isActive) setExploreIdx(idx);
                   }}
-                  className={`absolute top-1/2 left-1/2 w-[295px] sm:w-[360px] md:w-[390px] transition-all duration-750 ease-[cubic-bezier(0.34,1.25,0.64,1)] ${isActive ? "cursor-default" : "cursor-pointer"
+                  data-active={isActive}
+                  className={`material-carousel-card absolute top-1/2 left-1/2 w-[295px] sm:w-[360px] md:w-[390px] transition-all duration-750 ease-[cubic-bezier(0.34,1.25,0.64,1)] ${isActive ? "cursor-default" : "cursor-pointer"
                     } ${Math.abs(offset) >= 2 ? "max-sm:hidden" : ""}`}
                   style={{
                     transform: cardStyle.transform,
@@ -1017,8 +1027,8 @@ export default function LandingPage() {
 
                         <img
                           src={mat.image}
-                          alt={`${mat.formula} crystal structure`}
-                          className={`w-full h-full object-contain transition-all duration-700 ${isActive
+                          alt={`Illustrative ${mat.formula} crystal lattice`}
+                          className={`illustration-blend w-full h-full object-contain transition-all duration-700 ${isActive
                             ? "scale-100 drop-shadow-[0_14px_28px_rgba(141,90,43,0.24)] animate-crystal-float"
                             : "scale-90 opacity-80"
                             }`}
@@ -1153,158 +1163,9 @@ export default function LandingPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 lg:gap-24 items-center">
             {/* Left: Visual */}
             <div className="relative flex items-center justify-center">
-              {/* Scientific lattice diagram — SVG generated */}
-              <div className="relative w-full max-w-[400px]">
-                {/* Soft cream blob behind */}
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-[-10%] pointer-events-none"
-                  style={{
-                    background:
-                      "radial-gradient(circle, rgba(253,251,212,0.6) 0%, transparent 70%)",
-                  }}
-                />
-                {/* Crystal lattice SVG */}
-                <svg
-                  viewBox="0 0 400 400"
-                  className="w-full h-auto"
-                  aria-label="Crystal lattice visualization"
-                >
-                  {/* Lattice grid lines */}
-                  {[80, 160, 240, 320].map((x) =>
-                    [80, 160, 240, 320].map((y) => (
-                      <g key={`${x}-${y}`}>
-                        {x < 320 && (
-                          <line
-                            x1={x}
-                            y1={y}
-                            x2={x + 80}
-                            y2={y}
-                            stroke="#D47E30"
-                            strokeWidth="0.8"
-                            strokeOpacity="0.25"
-                          />
-                        )}
-                        {y < 320 && (
-                          <line
-                            x1={x}
-                            y1={y}
-                            x2={x}
-                            y2={y + 80}
-                            stroke="#D47E30"
-                            strokeWidth="0.8"
-                            strokeOpacity="0.25"
-                          />
-                        )}
-                        {/* Diagonal bonds */}
-                        {x < 320 && y < 320 && (
-                          <>
-                            <line
-                              x1={x}
-                              y1={y}
-                              x2={x + 80}
-                              y2={y + 80}
-                              stroke="#8D5A2B"
-                              strokeWidth="0.5"
-                              strokeOpacity="0.12"
-                            />
-                            <line
-                              x1={x + 80}
-                              y1={y}
-                              x2={x}
-                              y2={y + 80}
-                              stroke="#8D5A2B"
-                              strokeWidth="0.5"
-                              strokeOpacity="0.12"
-                            />
-                          </>
-                        )}
-                      </g>
-                    )),
-                  )}
-                  {/* Atom nodes */}
-                  {[80, 160, 240, 320].map((x) =>
-                    [80, 160, 240, 320].map((y) => {
-                      const isCenter = x === 200 || y === 200;
-                      return (
-                        <g key={`atom-${x}-${y}`}>
-                          <circle
-                            cx={x}
-                            cy={y}
-                            r={isCenter ? 8 : 5}
-                            fill={
-                              x === 200 && y === 200
-                                ? "#D47E30"
-                                : isCenter
-                                  ? "#8D5A2B"
-                                  : "white"
-                            }
-                            stroke={
-                              x === 200 && y === 200 ? "#D47E30" : "#D47E30"
-                            }
-                            strokeWidth={x === 200 && y === 200 ? 0 : 1.2}
-                            strokeOpacity="0.45"
-                          />
-                          {x === 200 && y === 200 && (
-                            <circle
-                              cx={200}
-                              cy={200}
-                              r={20}
-                              fill="none"
-                              stroke="#D47E30"
-                              strokeWidth="1"
-                              strokeOpacity="0.2"
-                            />
-                          )}
-                        </g>
-                      );
-                    }),
-                  )}
-                  {/* Labels */}
-                  <text
-                    x="210"
-                    y="195"
-                    fontSize="9"
-                    fill="#8D5A2B"
-                    fontFamily="JetBrains Mono, monospace"
-                    opacity="0.7"
-                  >
-                    Li
-                  </text>
-                  <text
-                    x="162"
-                    y="165"
-                    fontSize="8"
-                    fill="#9A9A9A"
-                    fontFamily="JetBrains Mono, monospace"
-                    opacity="0.6"
-                  >
-                    Co
-                  </text>
-                  <text
-                    x="242"
-                    y="165"
-                    fontSize="8"
-                    fill="#9A9A9A"
-                    fontFamily="JetBrains Mono, monospace"
-                    opacity="0.6"
-                  >
-                    O
-                  </text>
-                </svg>
-
-                {/* Crystal specimen image overlay */}
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <img
-                    src="/assets/about_lattice_clean.png"
-                    alt="Crystal lattice model"
-                    className="w-[55%] h-auto object-contain"
-                    style={{
-                      filter: "drop-shadow(0 8px 24px rgba(141,90,43,0.16))",
-                      mixBlendMode: "multiply",
-                    }}
-                  />
-                </div>
+              <div className="w-full max-w-[480px] overflow-hidden">
+                <img src="/assets/illustrations/about.webp" alt="Illustrative crystal lattice"
+                  className="illustration-blend w-full h-auto block" />
               </div>
             </div>
 
@@ -1406,10 +1267,11 @@ export default function LandingPage() {
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-[#FAFAF8] border border-[#F2F2F0] flex items-center justify-center overflow-hidden">
-                      <img
-                        src={db.image}
-                        alt={db.name}
-                        className="w-7 h-7 object-contain"
+                      <db.icon
+                        size={23}
+                        strokeWidth={1.6}
+                        className="text-[#B86D2B]"
+                        aria-hidden="true"
                       />
                     </div>
                     <div>
@@ -1517,12 +1379,12 @@ export default function LandingPage() {
               </div>
 
               {/* Crystal decoration */}
-              <div className="pt-2 pointer-events-none select-none opacity-60">
+              <div className="pt-2 pointer-events-none select-none">
                 <img
-                  src="/assets/contact_crystal.png"
+                  src="/assets/illustrations/contact.webp"
                   alt=""
                   aria-hidden="true"
-                  className="w-20 h-auto object-contain"
+                  className="illustration-blend w-28 h-auto object-contain"
                   style={{
                     filter: "drop-shadow(0 4px 8px rgba(141,90,43,0.15))",
                   }}

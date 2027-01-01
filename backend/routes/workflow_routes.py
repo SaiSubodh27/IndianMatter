@@ -30,7 +30,10 @@ def collection(name):
 
 
 def public(doc):
-    return {k: v for k, v in doc.items() if k not in ("_id", "owner", "request")}
+    result = {k: v for k, v in doc.items() if k not in ("_id", "owner", "request")}
+    if isinstance(result.get("details"), dict):
+        result["details"] = {k: v for k, v in result["details"].items() if k != "cif_content"}
+    return result
 
 
 class GenerationInput(BaseModel):
@@ -247,8 +250,14 @@ def send_dft_request(request_id):
 
 @router.post("/dft", status_code=202)
 def request_dft(payload: DFTInput, tasks: BackgroundTasks, user=Depends(get_current_user)):
-    if payload.cif_filename and not payload.cif_filename.lower().endswith(".cif"):
-        raise HTTPException(status_code=422, detail="Attached file must be a .cif file.")
+    filename, content = payload.cif_filename, payload.cif_content
+    if bool(filename) != bool(content):
+        raise HTTPException(422, "Provide both CIF filename and content.")
+    if filename and (filename.replace(chr(92), "/").split("/")[-1] != filename or
+                     not filename.lower().endswith(".cif") or
+                     len(content.encode("utf-8")) > 2_000_000 or
+                     not any(line.lstrip().lower().startswith("data_") for line in content.splitlines())):
+        raise HTTPException(422, "Provide a valid CIF file up to 2 MB.")
     request_id = str(uuid4())
     details = payload.model_dump()
     collection("dft_requests").insert_one({

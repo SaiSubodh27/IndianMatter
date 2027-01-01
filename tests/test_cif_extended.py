@@ -61,6 +61,7 @@ def test_optimade_pagination_and_wrong_composition():
     assert len(hits) == 1 and result["rejected"] == 1 and result["complete"]
     assert len(session.calls) == 2
     assert not session.calls[0][1]["allow_redirects"]
+    assert session.calls[0][1]["params"]["filter"] == 'chemical_formula_reduced = "ClNa"'
 
 
 @pytest.mark.parametrize("status,expected",[(401,"ACCESS_RESTRICTED"),(403,"ACCESS_RESTRICTED"),(500,"UNAVAILABLE")])

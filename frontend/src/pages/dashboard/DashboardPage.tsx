@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -121,158 +121,96 @@ const featuresData = [
 export default function DashboardPage() {
   const navigate = useNavigate();
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isScrolling, setIsScrolling] = useState(false);
-  const scrollTimeoutRef = useRef<number | null>(null);
-  
-  // For CIF Generation section state
+  const [playing, setPlaying] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
   const [cifTab, setCifTab] = useState<"formula" | "existing">("formula");
   const [cifFormula, setCifFormula] = useState("Li3PS4");
   const [cifType, setCifType] = useState("Electrolyte");
+  const sections = useRef<Array<HTMLElement | null>>([]);
 
-  // Prevent default scroll on body to ensure cinematic scroll works perfectly
   useEffect(() => {
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = "auto";
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08 });
+    sections.current.forEach(el => { if (el) observer.observe(el); });
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const marker = window.innerHeight * 0.35;
+      let index = 0;
+      sections.current.forEach((el, i) => { if (el && el.getBoundingClientRect().top <= marker) index = i; });
+      setActiveIndex(index);
     };
+    const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(update); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    update();
+    return () => { observer.disconnect(); window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll); if (frame) window.cancelAnimationFrame(frame); };
   }, []);
-
-  // Handle Wheel Scroll
-  const handleWheel = (e: React.WheelEvent) => {
-    if (isScrolling) return;
-    
-    if (e.deltaY > 0) {
-      setActiveIndex((prev) => (prev + 1) % featuresData.length);
-    } else if (e.deltaY < 0) {
-      setActiveIndex((prev) => (prev - 1 + featuresData.length) % featuresData.length);
-    }
-    
-    setIsScrolling(true);
-    if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-    scrollTimeoutRef.current = setTimeout(() => {
-      setIsScrolling(false);
-    }, 1200); // 1.2s debounce to ensure "hard one scroll = one thing"
+  const goTo = (index: number) => {
+    sections.current[index]?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
   };
-
-
-
-  const current = featuresData[activeIndex] || featuresData[0];
-
-  return (
-    <div 
-      className="w-full h-[calc(100vh-64px)] overflow-hidden max-w-[1200px] mx-auto px-6 sm:px-8 py-6 flex flex-col"
-      onWheel={handleWheel}
-    >
-      {/* Welcome Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 mb-6 flex-shrink-0">
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#9A9A9A] font-headline">
-            Welcome Back
-          </p>
-          <h1 className="text-4xl sm:text-5xl font-headline font-bold text-[#1A1A1A] tracking-tight">
-            Materials <span style={{ color: "#D47E30" }}>Discovery Platform</span>
-          </h1>
-          <p className="text-sm text-[#6B6B6B]">
-            Computational screening, crystal structure synthesis, and property prediction.
-          </p>
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => {
+      const focused = document.activeElement;
+      if (document.hidden || (focused instanceof HTMLElement &&
+          (focused.matches("input, textarea, select") || focused.isContentEditable))) return;
+      const next = (activeIndex + 1) % featuresData.length;
+      sections.current[next]?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        block: "start"
+      });
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [playing, activeIndex]);
+  return <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-8 py-6">
+    <header className="space-y-2 pb-5">
+      <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#9A9A9A] font-headline">Welcome Back</p>
+      <h1 className="text-3xl sm:text-5xl font-headline font-bold text-[#1A1A1A] tracking-tight">
+        Materials <span style={{ color: "#D47E30" }}>Discovery Platform</span>
+      </h1>
+      <p className="text-sm text-[#6B6B6B]">Computational screening, crystal structure synthesis, and property prediction.</p>
+      <p className="text-xs text-[#6B6B6B]">Scroll to explore the workspace tools.</p>
+    </header>
+    <nav aria-label="Dashboard features" className="sticky top-16 z-20 flex flex-wrap gap-2 bg-[#FAFAF8]/95 py-2 backdrop-blur-sm">
+      <button type="button" aria-pressed={playing} onClick={() => setPlaying(v => !v)}
+        className="rounded-full border border-[#E9DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#5F6771]">
+        {playing ? "Pause auto-scroll" : "Start auto-scroll"}
+      </button>
+      {featuresData.map((feature, i) => <button key={feature.id} onClick={() => goTo(i)}
+        aria-current={activeIndex === i ? "true" : undefined}
+        className={`rounded-full border px-3 py-1.5 text-xs font-medium ${activeIndex === i ? "border-orange-600 bg-orange-50 text-orange-800" : "border-[#E9DFD4] bg-white text-[#5F6771]"}`}>
+        {["DFT", "CIF", "Prediction", "Structures", "Batch"][i]}
+      </button>)}
+    </nav>
+    {featuresData.map((current, i) => <section key={current.id}
+      ref={el => { sections.current[i] = el; }}
+      className="dashboard-reveal grid lg:grid-cols-[5fr_7fr] items-center gap-8 lg:gap-12 py-10 lg:py-16 border-b border-[#E9DFD4] scroll-mt-32">
+      <div className="space-y-6">
+        <div className="space-y-3">
+          <p className="text-[11px] font-bold tracking-[0.18em] uppercase font-headline" style={{ color: current.accent }}>{current.indicator} • {current.category}</p>
+          <h2 className="text-3xl sm:text-5xl font-headline font-bold text-[#1A1A1A] tracking-tight leading-[1.1]">{current.title}</h2>
+          <p className="text-sm text-[#6B6B6B] leading-relaxed max-w-sm">{current.description}</p>
         </div>
+        <div className="grid grid-cols-2 gap-2 max-w-sm">
+          {current.chips.map((chip, idx) => <div key={idx} className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-[#EBEBEB] text-xs font-medium text-[#1A1A1A] bg-white">
+            <chip.icon size={14} className="shrink-0" style={{ color: current.accent }}/><span>{chip.label}</span>
+          </div>)}
+        </div>
+        <button onClick={() => navigate(current.link)} className="inline-flex items-center gap-2 text-white text-sm font-medium px-6 py-2.5 rounded-full shadow-sm" style={{ backgroundColor: current.accent }}>
+          Launch Tool <ArrowRight size={14}/>
+        </button>
       </div>
-
-      {/* Cinematic Slide Section */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-8 lg:gap-16 items-center relative h-full w-full">
-        
-        {/* LEFT: Fixed Info Section (Animated text transitions) */}
-        <div className="lg:w-5/12 w-full h-full flex flex-col justify-center relative z-20">
-          <div className="space-y-8 absolute w-full" key={current.id}>
-            <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-700">
-              <p 
-                className="text-[11px] font-bold tracking-[0.22em] uppercase font-headline transition-colors duration-500" 
-                style={{ color: current.accent }}
-              >
-                {current.indicator} • {current.category}
-              </p>
-              <h2 className="text-4xl sm:text-5xl font-headline font-bold text-[#1A1A1A] tracking-tight leading-[1.1]">
-                {current.title}
-              </h2>
-              <p className="text-sm text-[#6B6B6B] leading-relaxed max-w-sm">
-                {current.description}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-700 delay-100 fill-mode-both">
-              {current.chips.map((chip, idx) => (
-                <div 
-                  key={idx} 
-                  className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-xs font-medium text-[#1A1A1A] bg-white border-[#EBEBEB]"
-                >
-                  <chip.icon size={14} strokeWidth={1.8} style={{ color: current.accent }} />
-                  <span>{chip.label}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-4 pt-2 animate-in fade-in slide-in-from-bottom-8 duration-700 delay-200 fill-mode-both">
-              <button
-                onClick={() => navigate(current.link)}
-                className="flex items-center gap-2 text-white text-sm font-medium px-6 py-2.5 rounded-full transition-all duration-300 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0"
-                style={{ backgroundColor: current.accent }}
-              >
-                Launch Tool <ArrowRight size={14} />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT: Cinematic Cards Stack */}
-        <div className="lg:w-7/12 w-full h-full relative flex items-center justify-center pointer-events-none">
-          
-          {featuresData.map((feature, index) => {
-            const offset = (index - activeIndex + featuresData.length) % featuresData.length;
-            
-            let transform = "";
-            let opacity = 0;
-            let filter = "";
-            let zIndex = 0;
-
-            if (offset === 0) {
-              // Active
-              transform = "translateY(0px) scale(1)";
-              opacity = 1;
-              filter = "blur(0px)";
-              zIndex = 10;
-            } else if (offset === 1 || offset === 2) {
-              // Future (Coming from below/scaled up)
-              transform = "translateY(80px) scale(1.05)";
-              opacity = 0;
-              filter = "blur(12px)";
-              zIndex = 5;
-            } else {
-              // Past (Leaving above/scaled down)
-              transform = "translateY(-80px) scale(0.95)";
-              opacity = 0;
-              filter = "blur(12px)";
-              zIndex = 5;
-            }
-
-            const style = {
-              transform,
-              opacity,
-              filter,
-              zIndex,
-              transition: "all 0.8s cubic-bezier(0.25, 1, 0.5, 1)",
-              pointerEvents: (offset === 0 ? "auto" : "none") as "auto" | "none"
-            };
-
-            return (
-              <div key={feature.id} className="absolute inset-0 flex flex-col justify-center" style={style}>
-                {renderCardContent(feature.id, cifTab, setCifTab, cifFormula, setCifFormula, cifType, setCifType)}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
+      <div className="min-w-0">{renderCardContent(current.id, cifTab, setCifTab, cifFormula, setCifFormula, cifType, setCifType)}</div>
+    </section>)}
+  </div>;
 }
 
 function renderCardContent(

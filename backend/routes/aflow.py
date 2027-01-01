@@ -120,7 +120,7 @@ def explore_aflow(
     )
 
     try:
-        resp = requests.get(f"{BASE_URL}?{matchbook}", timeout=10)
+        resp = requests.get(f"{BASE_URL}?{matchbook}", timeout=25)
         resp.raise_for_status()
         payload = resp.json()
     except Exception as e:
@@ -170,11 +170,20 @@ def get_aflow_structure(auid: str):
     """
     Fetches structural data (CONTCAR/geometry) for a single AFLOW entry by its AUID.
     """
-    matchbook = f"auid({auid}),geometry,compound,format(json)"
+    import re
+    auid = auid.removeprefix("aflow-")
+    if not re.fullmatch(r"aflow:[a-fA-F0-9]+", auid):
+        raise HTTPException(422, "Invalid AFLOW identifier.")
+    matchbook = f"auid('{auid}'),geometry,compound,species,composition,positions_fractional,format(json)"
     try:
         resp = requests.get(f"{BASE_URL}?{matchbook}", timeout=20)
         resp.raise_for_status()
-        return resp.json()
+        data = resp.json()
+        entries = data.values() if isinstance(data, dict) else data
+        for entry in entries:
+            if entry.get("auid") == auid:
+                return entry
+        raise HTTPException(404, "AFLOW structure unavailable.")
     except requests.exceptions.RequestException as e:
         raise HTTPException(status_code=502, detail=f"AFLOW API request failed: {e}")
 
@@ -210,7 +219,8 @@ def download_csv_aflow(
         ],
     )
     writer.writeheader()
-    writer.writerows(data)
+    # Cached catalog rows also contain timestamps and internal fields.
+    writer.writerows({key: row.get(key) for key in writer.fieldnames} for row in data)
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),
@@ -221,7 +231,19 @@ def download_csv_aflow(
 
 @router.get("/download/cif/{auid}")
 def download_cif_aflow(auid: str):
-    raise HTTPException(
-        status_code=501,
-        detail="CIF export for AFLOW not yet implemented.",
-    )
+    from pymatgen.core import Lattice, Structure
+    entry = get_aflow_structure(auid)
+    try:
+        lattice = Lattice.from_parameters(*entry["geometry"])
+        atoms = []
+        for symbol, count in zip(entry["species"], entry["composition"], strict=True):
+            atoms.extend([symbol] * int(count))
+        positions = entry["positions_fractional"]
+        if len(atoms) != len(positions):
+            raise ValueError("Inconsistent site count.")
+        structure = Structure(lattice, atoms, positions)
+    except (KeyError, TypeError, ValueError, IndexError) as error:
+        raise HTTPException(422, "Incomplete AFLOW structure.") from error
+    from fastapi.responses import Response
+    return Response(structure.to(fmt="cif"), media_type="chemical/x-cif",
+                    headers={"Content-Disposition": 'attachment; filename="aflow.cif"'})

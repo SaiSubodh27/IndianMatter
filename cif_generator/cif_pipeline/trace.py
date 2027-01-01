@@ -109,7 +109,7 @@ class Trace:
         rec = StepRecord(
             step=step,
             status=status,
-            ms=round(ms, 3),
+            ms=round(ms, 6),
             code=code.value if code else None,
             message=message,
             data=data or {},

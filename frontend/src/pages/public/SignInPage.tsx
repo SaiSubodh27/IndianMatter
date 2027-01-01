@@ -9,6 +9,7 @@ import {
   ArrowRight,
   Sun,
   AlertCircle,
+  Menu,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 
@@ -164,8 +165,8 @@ export default function SignInPage() {
         </div>
 
         {/* Header Bar */}
-        <header className="w-full max-w-[1600px] mx-auto px-6 sm:px-10 lg:px-16 2xl:px-24 h-20 flex items-center justify-between border-b border-[#F0E5D9]/50">
-          <Link to="/" className="flex items-center gap-3">
+        <header className="w-full max-w-[1600px] mx-auto px-4 sm:px-10 lg:px-16 2xl:px-24 h-16 sm:h-20 flex items-center justify-between gap-2 border-b border-[#F0E5D9]/50">
+          <Link to="/" className="flex shrink-0 items-center gap-2 sm:gap-3">
             <img
               src="/mi-icon-mark.png"
               alt="IndianMatter"
@@ -176,7 +177,7 @@ export default function SignInPage() {
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-[14px] font-medium text-[#5F6771]">
+          <nav className="hidden lg:flex items-center gap-6 text-[14px] font-medium text-[#5F6771]">
             <Link to="/" className="hover:text-accent transition-colors">
               Home
             </Link>
@@ -206,16 +207,27 @@ export default function SignInPage() {
             </Link>
           </nav>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-4">
             <button
               aria-label="Theme toggle"
-              className="w-9 h-9 rounded-full flex items-center justify-center text-[#5F6771] hover:text-[#1E2227] hover:bg-black/5 transition-all"
+              className="hidden min-[400px]:flex w-9 h-9 rounded-full flex items-center justify-center text-[#5F6771] hover:text-[#1E2227] hover:bg-black/5 transition-all"
             >
               <Sun size={18} strokeWidth={1.8} />
             </button>
-            <button className="bg-accent text-white px-6 py-2 rounded-full text-[14px] font-medium opacity-90 cursor-default">
+            <span className="hidden lg:inline-flex bg-accent text-white px-6 py-2 rounded-full text-[14px] font-medium whitespace-nowrap opacity-90">
               Sign In
-            </button>
+            </span>
+            <details className="relative lg:hidden">
+              <summary aria-label="Navigation menu" className="list-none cursor-pointer w-9 h-9 rounded-full flex items-center justify-center text-[#5F6771] hover:bg-black/5">
+                <Menu size={19} />
+              </summary>
+              <nav aria-label="Sign-in navigation" className="absolute right-0 top-11 z-30 w-44 rounded-xl border border-[#E9DFD4] bg-white p-2 shadow-lg">
+                {[["Home", "/"], ["Explore", "/#explore"], ["About", "/#about"], ["Resources", "/#resources"], ["Contact", "/#contact"]].map(([label, url]) => (
+                  <Link key={url} to={url} onClick={(e) => e.currentTarget.closest("details")?.removeAttribute("open")}
+                    className="block rounded-lg px-3 py-2 text-sm text-[#5F6771] hover:bg-[#FAF4EE]">{label}</Link>
+                ))}
+              </nav>
+            </details>
           </div>
         </header>
 
@@ -223,7 +235,7 @@ export default function SignInPage() {
         <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-8">
           <div className="w-full max-w-4xl bg-white rounded-[2.5rem] shadow-[0_20px_60px_rgba(0,0,0,0.06)] border border-white overflow-hidden flex flex-col md:flex-row min-h-[580px]">
             {/* Left Panel (Soft Peach with Mineral Image & Notes) */}
-            <div className="md:w-5/12 bg-[#FAF4EE] p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden">
+            <div className="md:w-5/12 bg-[#FAF4EE] p-6 sm:p-10 flex flex-col justify-between relative overflow-hidden">
               <div className="relative z-10 space-y-4">
                 <div className="w-10 h-1 bg-accent rounded-full" />
                 <div>
@@ -245,17 +257,17 @@ export default function SignInPage() {
               </div>
 
               {/* Natural Crystal Graphic + Cursive Note */}
-              <div className="relative mt-8 flex items-end justify-between">
-                <div className="w-48 sm:w-56 -ml-4 -mb-4">
+              <div className="relative mt-8 flex items-end justify-between gap-2">
+                <div className="w-[58%] min-w-0 -ml-2">
                   <img
-                    src="/assets/signin_crystal.png"
-                    alt="Crystal Specimen"
+                    src="/assets/illustrations/signin_crystal_custom.webp"
+                    alt=""
                     className="w-full h-auto object-contain drop-shadow-lg select-none pointer-events-none"
                   />
                 </div>
 
-                <div className="text-right pb-4 -mr-2">
-                  <p className="font-handwriting text-[#5B636E] text-xl leading-tight">
+                <div className="shrink-0 text-right pb-2">
+                  <p className="font-handwriting text-[#5B636E] text-lg leading-tight">
                     Science
                     <br />
                     Today

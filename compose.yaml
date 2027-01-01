@@ -1,0 +1,37 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: .env.docker
+    environment:
+      PRODUCTION: "1"
+      IONCAST_MODELS_DIR: /models/ioncast
+    volumes:
+      - type: bind
+        source: ${IONCAST_MODELS_HOST_DIR:?Set IONCAST_MODELS_HOST_DIR in .env.docker}
+        target: /models/ioncast
+        read_only: true
+      - type: bind
+        source: ./property_prediction_models
+        target: /app/property_prediction_models
+        read_only: true
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      start_period: 180s
+      retries: 5
+    restart: unless-stopped
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

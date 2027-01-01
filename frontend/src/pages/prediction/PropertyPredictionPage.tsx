@@ -820,7 +820,7 @@ export default function PropertyPredictionPage() {
         <div className="space-y-6">
           {/* 1. Material Name / Formula Input */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <label className="text-xs font-bold text-[#1E2227] uppercase tracking-wider">
                 Material Formula or Name
               </label>
@@ -1029,7 +1029,7 @@ export default function PropertyPredictionPage() {
 
           {/* 2. CIF File Upload Input */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <label className="text-xs font-bold text-[#1E2227] uppercase tracking-wider">
                 Crystallographic CIF File
               </label>

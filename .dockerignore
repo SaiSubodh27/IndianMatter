@@ -1,39 +1,26 @@
-# Git & IDE
-.git
-.gitignore
-.vscode
-.agents
-Final_ validation.code-workspace
-
-# Offline Training, Research & Scratch Files (Exclude on Deploy)
-offline_training_and_research/
-datasets/raw_archives/
-
-# Node / Frontend Build
-node_modules/
-dist/
-
-# Python Virtual Environments & Bytecode
-.venv/
-venv/
-backend/venv/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-
-# Temporary & Log files
-*.log
-.DS_Store
-Thumbs.db
-
-
-# Never include credentials, private inputs or local model checkouts in image layers
-.env
-.env.*
+**
+!Dockerfile
+!Dockerfile.frontend
+!requirements-inference.txt
+!backend/
+!backend/**
+!cif_generator/
+!cif_generator/**
+!frontend/
+!frontend/**
+!deploy/
+!deploy/nginx.conf
 **/.env
 **/.env.*
-private_data/
-**/*api_key*
+**/node_modules/
+**/dist/
+**/__pycache__/
+**/*.pyc
+**/*.log
 **/*.pem
 **/*.key
+**/*api_key*
+**/venv/
+**/.venv/
+**/mp_cache/
+**/private_data/

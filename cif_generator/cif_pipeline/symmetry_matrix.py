@@ -63,7 +63,7 @@ def compute_symmetry_matrix(cif_string: str, symprec: float = 0.01) -> Dict[str,
         for i, op in enumerate(sym_ops[:24]):  # Cap at 24 for UI display
             ops_data.append({
                 "index": i + 1,
-                "xyz_string": op.as_xyz_string(),
+                "xyz_string": op.as_xyz_str() if hasattr(op, "as_xyz_str") else op.as_xyz_string(),
                 "rotation_matrix": op.rotation_matrix.tolist(),
                 "translation_vector": [round(float(x), 4) for x in op.translation_vector],
             })

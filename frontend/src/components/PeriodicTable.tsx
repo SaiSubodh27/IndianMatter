@@ -249,7 +249,8 @@ export default function PeriodicTable({
         )}
       </div>
 
-      <div className="overflow-x-auto pb-2">
+      <p className="md:hidden text-xs text-[#6C737E]">Swipe horizontally to view all elements.</p>
+      <div className="overflow-x-auto pb-2" role="region" aria-label="Scrollable periodic table" tabIndex={0}>
         <div
           className="periodic-table-grid"
           role="grid"

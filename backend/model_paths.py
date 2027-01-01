@@ -18,6 +18,9 @@ def resolve_pretrained_models_dir(required_filename: str = "v5_base_models.pkl")
         BACKEND_DIR / "IonCastBackup" / "pretrained_models",
     ]
 
+    if os.getenv("IONCAST_MODELS_DIR"):
+        candidate_dirs.insert(0, Path(os.environ["IONCAST_MODELS_DIR"]).expanduser().resolve())
+
     for candidate in candidate_dirs:
         if (candidate / required_filename).exists():
             return str(candidate)

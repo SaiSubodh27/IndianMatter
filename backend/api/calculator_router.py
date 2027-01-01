@@ -5,7 +5,8 @@ import uuid
 import io
 import zipfile
 import csv
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, BackgroundTasks, Response
+from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, BackgroundTasks, Response, Depends
 from typing import Dict, Any, List, Optional, Tuple
 
 # Pymatgen & Matminer
@@ -13,6 +14,7 @@ from pymatgen.core import Structure
 from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 
 from routes.transport_router import IONIC_MODELS, MODELS_LOADED as IONIC_LOADED
+from auth import get_current_user
 
 # DEFINE ROUTER
 # MongoDB Materials Persistence Service
@@ -54,6 +56,16 @@ except Exception as e:
 
 def calculate_ionic_transport_for_structure(structure: Structure, temperature_k: float = 298.15) -> dict:
     """Calculates ionic conductivity (S/cm) and activation energy (eV) via IonCast v5/v6 ensemble."""
+    from material_lookup import lookup_from_app
+    measured = lookup_from_app(structure.to(fmt="cif"), temperature_k)
+    if measured.get("status") == "matched":
+        return {
+            "status": "measured",
+            "conductivity_s_cm": measured["conductivity"],
+            "activation_energy_ev": None,
+            "raw_details": measured,
+            "warnings": []
+        }
     if not IONIC_LOADED:
         return {
             "status": "failed",
@@ -163,7 +175,8 @@ async def predict_properties(
     file: UploadFile = File(...),
     properties: str = Form(default="density,volume,num_sites"),
     temperature: float = Form(298.15, gt=0, allow_inf_nan=False),
-    bypass_cache: bool = Form(False)
+    bypass_cache: bool = Form(False),
+    current_user: dict = Depends(get_current_user)
 ):
     """
     Unified endpoint that parses structure dynamically and evaluates multiple 
@@ -199,23 +212,20 @@ async def predict_properties(
         if not requested_keys:
             raise HTTPException(status_code=400, detail="Select at least one property.")
 
-        # Cache only exact prediction requests.
-        if MATERIALS_DB_ENABLED and not bypass_cache:
-            cached_doc = get_cached_prediction(
-                formula=formula_reduced,
-                reduced_formula=formula_reduced,
-                cif_text=cif_decoded,
-                temperature_k=temperature,
-                prediction_kind="properties",
-                property_keys=requested_keys,
-            )
-            if cached_doc and (cached_doc.get("full_prediction_payload") or {}).get("properties"):
-                cached_res = cached_doc["full_prediction_payload"]
-                cached_res["cached_from_db"] = True
-                cached_res["db_record_id"] = str(cached_doc["_id"])
-                cached_res["db_cached_at"] = str(cached_doc.get("updated_at") or cached_doc.get("created_at"))
-                return cached_res
-        
+        from property_cache import read_properties, write_properties, catalog_properties
+        from database import db
+        owner = current_user["_id"]
+        stored = {}
+        canonical_keys = {key: CRYSTALFORMER_ALIASES.get(key, key) for key in requested_keys}
+        if not bypass_cache:
+            stored = await run_in_threadpool(read_properties, db, owner, cif_decoded, temperature, requested_keys)
+            remaining = [canonical_keys[k] for k in requested_keys if k not in stored]
+            catalog = await run_in_threadpool(catalog_properties, db, structure, remaining)
+            for key in requested_keys:
+                canonical = canonical_keys[key]
+                if key not in stored and canonical in catalog:
+                    stored[key] = {**catalog[canonical], "property_key": key}
+
         # Extract true dynamic physical properties from uploaded CIF
         metadata = {
             "formula": structure.composition.reduced_formula,
@@ -226,13 +236,13 @@ async def predict_properties(
 
         calculated_properties = {}
         
-        canonical_keys = {key: CRYSTALFORMER_ALIASES.get(key, key) for key in requested_keys}
         cf_result = None
         cf_error = "CrystalFormer is unavailable or its checkpoint is not configured."
-        if any(k in CRYSTALFORMER_FIELDS for k in canonical_keys.values()):
+        if any(canonical_keys[k] in CRYSTALFORMER_FIELDS for k in requested_keys if k not in stored):
             if CRYSTALFORMER_LOADED and crystalformer_service:
                 try:
-                    cf_result = crystalformer_service.predict(structure, temperature_k=temperature,
+                    cf_result = await run_in_threadpool(
+                        crystalformer_service.predict, structure, temperature_k=temperature,
                         compute_ehull=any(k in {"ehull", "ehull_meV_per_atom", "is_stable", "stability_status"}
                                           for k in canonical_keys.values()))
                 except Exception as cf_err:
@@ -241,6 +251,9 @@ async def predict_properties(
 
         ionic_result = None
         for key in requested_keys:
+            if key in stored:
+                calculated_properties[key] = stored[key]
+                continue
             try:
                 canonical = canonical_keys[key]
                 if canonical in CRYSTALFORMER_FIELDS:
@@ -273,11 +286,11 @@ async def predict_properties(
                             "warnings": ["IonCast uses lithium-specific structural features. No lithium is present in this CIF."],
                         }
                         continue
-                    if IONIC_LOADED:
+                    if IONIC_LOADED or is_cond:
                         if ionic_result is None:
                             ionic_result = calculate_ionic_transport_for_structure(structure, temperature_k=temperature)
                         res = ionic_result
-                        if res["status"] == "calculated":
+                        if res["status"] in {"calculated", "measured"}:
                             val = res["conductivity_s_cm"] if is_cond else res["activation_energy_ev"]
                             unit = "S/cm" if is_cond else "eV"
                             fval = float(f"{float(val):.6g}") if val is not None and math.isfinite(float(val)) else None
@@ -286,7 +299,7 @@ async def predict_properties(
                                 "value": fval,
                                 "unit": unit,
                                 "status": "calculated" if fval is not None else "unavailable",
-                                "source_model": "IonCast-v5/v6",
+                                "source_model": "MongoDB measurement" if res["status"] == "measured" else "IonCast-v5/v6",
                                 "raw_details": res.get("raw_details", {})
                             }
                         else:
@@ -332,26 +345,14 @@ async def predict_properties(
             "properties": calculated_properties
         }
 
-        # 2. Persist calculated prediction to MongoDB
-        if MATERIALS_DB_ENABLED and all(
-            prop["status"] == "calculated" for prop in calculated_properties.values()
-        ):
-            try:
-                save_material_prediction(
-                    formula=formula_reduced,
-                    full_payload=response_payload,
-                    reduced_formula=formula_reduced,
-                    structure=structure,
-                    cif_text=cif_decoded,
-                    filename=file.filename,
-                    source=response_payload["model_used"],
-                    temperature_k=temperature,
-                    prediction_kind="properties",
-                    property_keys=requested_keys,
-                )
-            except Exception as save_err:
-                print(f"[MongoDB] Notice: Could not save prediction to DB: {save_err}")
-
+        response_payload["cache"] = {
+            "requested": len(requested_keys), "reused": len(stored),
+            "computed": sum(p.get("status") == "calculated" and k not in stored
+                            for k, p in calculated_properties.items()),
+        }
+        if not bypass_cache:
+            fresh = {k: v for k, v in calculated_properties.items() if k not in stored}
+            await run_in_threadpool(write_properties, db, owner, cif_decoded, temperature, fresh)
         return response_payload
     except HTTPException:
         raise
@@ -486,7 +487,7 @@ async def crystalformer_predict_endpoint(
                     cached_res["db_cached_at"] = str(cached_doc.get("updated_at") or cached_doc.get("created_at"))
                     return cached_res
 
-            res = crystalformer_service.predict(structure, temperature_k=temperature)
+            res = await run_in_threadpool(crystalformer_service.predict, structure, temperature_k=temperature)
             res["cif_string"] = cif_text
             res["filename"] = file.filename
 
@@ -510,7 +511,8 @@ async def crystalformer_predict_endpoint(
             return res
 
         else:
-            res = crystalformer_service.predict_from_formula(
+            res = await run_in_threadpool(
+                crystalformer_service.predict_from_formula,
                 formula=formula.strip(),
                 temperature_k=temperature,
                 space_group=space_group,
@@ -1192,7 +1194,7 @@ async def batch_predict_crystalformer(
     try:
         records = []
         if CRYSTALFORMER_LOADED and crystalformer_service:
-            raw_results = crystalformer_service.predict_batch(cif_items=cif_items)
+            raw_results = await run_in_threadpool(crystalformer_service.predict_batch, cif_items=cif_items)
             for r in raw_results:
                 if r.get("status") == "success":
                     core = r.get("core_properties", {})
@@ -1218,7 +1220,7 @@ async def batch_predict_crystalformer(
                         "pughs_ratio": aux.get("pughs_ratio"),
                         "compressibility_GPa_inv": aux.get("compressibility_GPa_inv"),
                         "electronic_nature": aux.get("electronic_nature"),
-                        "status": "success",
+                        "status": "estimated" if r.get("is_fallback") else "success",
                         "is_fallback": bool(r.get("is_fallback")),
                         "model_source": r.get("model_source", "CrystalFormer"),
                         "error_message": None
@@ -1236,10 +1238,15 @@ async def batch_predict_crystalformer(
 
         csv_str = generate_csv_string(records)
         successful = sum(1 for r in records if r.get("status") == "success")
-        failed = sum(1 for r in records if r.get("status") != "success")
+        estimated = sum(1 for r in records if r.get("status") == "estimated")
+        failed = len(records) - successful - estimated
 
+        status = "success"
+        if failed or estimated:
+            status = "partial" if successful else ("estimated" if estimated else "error")
         return {
-            "status": "success",
+            "status": status,
+            "estimated": estimated,
             "model_used": model_name,
             "total": len(records),
             "successful": successful,
@@ -1263,7 +1270,7 @@ async def batch_predict_crystalformer(
 def get_materials_db_stats():
     """Returns database connection status and collection summary statistics."""
     if not MATERIALS_DB_ENABLED:
-        return {"connected": False, "message": "MongoDB service not initialized."}
+        return {"connected": False, "message": "Shared prediction cache disabled."}
     return get_database_overview()
 
 
@@ -1287,7 +1294,7 @@ def list_database_materials(
 def get_database_material_detail(record_id: str):
     """Fetches full prediction payload and CIF text for a specific MongoDB record."""
     if not MATERIALS_DB_ENABLED:
-        raise HTTPException(status_code=500, detail="MongoDB service not initialized.")
+        raise HTTPException(status_code=503, detail="Shared prediction cache disabled.")
     record = get_prediction_detail(record_id)
     if not record:
         raise HTTPException(status_code=404, detail=f"Material record '{record_id}' not found in MongoDB.")
@@ -1298,7 +1305,7 @@ def get_database_material_detail(record_id: str):
 def delete_database_material(record_id: str):
     """Deletes a cached material prediction from MongoDB."""
     if not MATERIALS_DB_ENABLED:
-        raise HTTPException(status_code=500, detail="MongoDB service not initialized.")
+        raise HTTPException(status_code=503, detail="Shared prediction cache disabled.")
     success = delete_prediction_record(record_id)
     if not success:
         raise HTTPException(status_code=404, detail=f"Material record '{record_id}' not found.")
@@ -1306,170 +1313,11 @@ def delete_database_material(record_id: str):
 
 
 @router.get("/lookup")
-def lookup_material_by_formula_or_id(
-    query: str
-):
-    """
-    Instantly looks up an existing material in MongoDB by formula, reduced formula,
-    or material_id / filename. Returns existing properties if found.
-    """
-    if not MATERIALS_DB_ENABLED:
-        return {"found": False, "message": "Database not enabled."}
+def lookup_material_by_formula_or_id(query: str, current_user: dict = Depends(get_current_user)):
+    from database import db
+    from public_material_lookup import lookup_public_materials
+    return lookup_public_materials(db, query)
 
-    clean_q = query.strip()
-    import re
-    from materials_db_service import normalize_formula, predictions_collection
-
-    cached = get_cached_prediction(formula=clean_q, reduced_formula=clean_q)
-    if not cached and predictions_collection is not None:
-        doc = predictions_collection.find_one({
-            "$or": [
-                {"filename": clean_q},
-                {"filename": f"{clean_q}.cif"},
-                {"material_id": clean_q},
-                {"formula": {"$regex": f"^{re.escape(clean_q)}$", "$options": "i"}},
-                {"reduced_formula": {"$regex": f"^{re.escape(clean_q)}$", "$options": "i"}}
-            ]
-        })
-        if doc:
-            doc["_id"] = str(doc["_id"])
-            cached = doc
-
-    # Also search obliex_dataset collection if not found in predictions
-    if not cached:
-        try:
-            from database import db
-            if db is not None:
-                ob_doc = db["obliex_dataset"].find_one({
-                    "$or": [
-                        {"material_id": clean_q},
-                        {"material_id": clean_q.lower()},
-                        {"filename": clean_q},
-                        {"filename": f"{clean_q}.cif"},
-                        {"formula": {"$regex": f"^{re.escape(clean_q)}$", "$options": "i"}},
-                        {"reduced_formula": {"$regex": f"^{re.escape(clean_q)}$", "$options": "i"}}
-                    ]
-                })
-                if ob_doc:
-                    # Check if predictions has evaluated it by cif_hash
-                    pred_match = None
-                    if predictions_collection is not None and ob_doc.get("cif_hash"):
-                        pred_match = predictions_collection.find_one({"cif_hash": ob_doc["cif_hash"]})
-                    if pred_match:
-                        pred_match["_id"] = str(pred_match["_id"])
-                        cached = pred_match
-                    else:
-                        ob_doc["_id"] = str(ob_doc["_id"])
-                        cached = {
-                            "_id": ob_doc["_id"],
-                            "formula": ob_doc.get("formula"),
-                            "reduced_formula": ob_doc.get("reduced_formula"),
-                            "filename": ob_doc.get("filename"),
-                            "source_model": "OBLIEX Reference Phase",
-                            "metadata": {
-                                "volume_A3": ob_doc.get("volume_A3"),
-                                "density_g_cm3": ob_doc.get("density_g_cm3"),
-                                "num_sites": ob_doc.get("num_sites"),
-                                "space_group": ob_doc.get("space_group"),
-                                "crystal_system": ob_doc.get("crystal_system")
-                            },
-                            "summary_metrics": {},
-                            "cif_content": ob_doc.get("cif_content"),
-                            "created_at": ob_doc.get("updated_at")
-                        }
-        except Exception:
-            pass
-
-    # Search materials_catalog collection across all federated databases
-    if not cached:
-        try:
-            from materials_catalog_service import query_catalog_materials
-            cat_docs = query_catalog_materials(formula=clean_q, limit=1)
-            if cat_docs:
-                cat_doc = cat_docs[0]
-                extra = cat_doc.get("extra_properties") or {}
-                cached = {
-                    "_id": str(cat_doc.get("material_id")),
-                    "formula": cat_doc.get("formula"),
-                    "reduced_formula": cat_doc.get("reduced_formula"),
-                    "filename": f"{cat_doc.get('material_id')}.cif",
-                    "source_model": f"{str(cat_doc.get('database', '')).upper()} Database",
-                    "metadata": {
-                        "volume_A3": extra.get("volume"),
-                        "density_g_cm3": cat_doc.get("density"),
-                        "num_sites": extra.get("nsites"),
-                        "space_group": cat_doc.get("space_group"),
-                        "crystal_system": cat_doc.get("crystal_system")
-                    },
-                    "summary_metrics": {
-                        "bulk_modulus_GPa": extra.get("bulk_modulus"),
-                        "shear_modulus_GPa": extra.get("shear_modulus"),
-                        "formation_energy_eV_atom": cat_doc.get("formation_energy"),
-                        "band_gap_eV": cat_doc.get("band_gap"),
-                        "ehull_eV_per_atom": cat_doc.get("e_hull"),
-                        "is_stable": cat_doc.get("is_stable")
-                    },
-                    "cif_content": extra.get("cif_text"),
-                    "database": cat_doc.get("database"),
-                    "created_at": cat_doc.get("updated_at")
-                }
-        except Exception:
-            pass
-
-    if cached:
-        # Extract rich metrics
-        sum_m = dict(cached.get("summary_metrics", {}) or {})
-        full_p = cached.get("full_prediction_payload") or {}
-
-        # Fallback values from full_prediction_payload if summary_metrics is empty
-        if sum_m.get("bulk_modulus_GPa") is None and full_p.get("bulk_modulus_GPa") is not None:
-            sum_m["bulk_modulus_GPa"] = full_p.get("bulk_modulus_GPa")
-        if sum_m.get("shear_modulus_GPa") is None and full_p.get("shear_modulus_GPa") is not None:
-            sum_m["shear_modulus_GPa"] = full_p.get("shear_modulus_GPa")
-        if sum_m.get("formation_energy_eV_atom") is None and full_p.get("formation_energy_eV_atom") is not None:
-            sum_m["formation_energy_eV_atom"] = full_p.get("formation_energy_eV_atom")
-        if sum_m.get("band_gap_eV") is None and full_p.get("band_gap_eV") is not None:
-            sum_m["band_gap_eV"] = full_p.get("band_gap_eV")
-        if sum_m.get("ionic_conductivity_S_cm") is None and full_p.get("ionic_conductivity_S_cm") is not None:
-            sum_m["ionic_conductivity_S_cm"] = full_p.get("ionic_conductivity_S_cm")
-        if sum_m.get("activation_energy_eV") is None and full_p.get("activation_energy_eV") is not None:
-            sum_m["activation_energy_eV"] = full_p.get("activation_energy_eV")
-
-        meta = dict(cached.get("metadata", {}) or {})
-        if not meta.get("space_group") and cached.get("space_group"):
-            meta["space_group"] = cached.get("space_group")
-        if not meta.get("crystal_system") and cached.get("crystal_system"):
-            meta["crystal_system"] = cached.get("crystal_system")
-
-        mat_id = cached.get("material_id") or full_p.get("material_id")
-        if not mat_id and cached.get("filename"):
-            m = re.match(r"^([a-zA-Z0-9_-]+)\.cif$", cached.get("filename", ""))
-            if m:
-                mat_id = m.group(1)
-
-        return {
-            "found": True,
-            "material_id": mat_id,
-            "formula": cached.get("formula"),
-            "reduced_formula": cached.get("reduced_formula"),
-            "filename": cached.get("filename"),
-            "source": cached.get("source_model", "MongoDB Cache"),
-            "metadata": meta,
-            "space_group": meta.get("space_group") or cached.get("space_group"),
-            "crystal_system": meta.get("crystal_system") or cached.get("crystal_system"),
-            "metrics": sum_m,
-            "full_prediction": full_p if cached.get("prediction_kind") == "properties" else None,
-            "has_cif": bool(cached.get("cif_content")),
-            "cif_content": cached.get("cif_content"),
-            "cached_at": str(cached.get("updated_at") or cached.get("created_at")),
-            "db_id": str(cached.get("_id"))
-        }
-
-    return {
-        "found": False,
-        "query": clean_q,
-        "message": f"Material '{clean_q}' not found in MongoDB. You can run models on it to calculate properties and save it to the database."
-    }
 
 @router.get("/catalog/overview")
 def get_catalog_overview_endpoint():

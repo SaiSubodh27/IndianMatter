@@ -12,9 +12,11 @@ Response fields are normalized to match the schema used by materials.py
 """
 
 import requests
+from cachetools import TTLCache
+from threading import Lock
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response
 import csv
 import io
 
@@ -26,9 +28,14 @@ except ImportError:
 
 router = APIRouter()
 
-BASE_URL = "http://oqmd.org/oqmdapi"
+BASE_URL = "https://oqmd.org/oqmdapi"
 
-FIELDS = "name,entry_id,spacegroup,band_gap,delta_e,stability,volume,natoms"
+FIELDS = "name,entry_id,spacegroup,band_gap,delta_e,stability,volume,natoms,unit_cell,sites"
+
+# entry_id is returned by the formation energy feed but rejected as a filter.
+# Retain the sites from that exact response for detail and export requests.
+_structures = TTLCache(maxsize=2048, ttl=3600)
+_structure_lock = Lock()
 
 
 def safe_float(value, default=0.0):
@@ -131,7 +138,9 @@ def explore_oqmd(
             is_stable=is_stable,
             limit=limit
         )
-        if len(cached) >= min(limit, 5):
+        with _structure_lock:
+            have_sites = all(str(item["material_id"]).removeprefix("oqmd-") in _structures for item in cached)
+        if len(cached) >= min(limit, 5) and have_sites:
             return cached
 
     filter_str = build_filter_string(
@@ -153,18 +162,18 @@ def explore_oqmd(
         params["filter"] = filter_str
 
     try:
-        resp = requests.get(f"{BASE_URL}/formationenergy", params=params, timeout=10)
+        resp = requests.get(f"{BASE_URL}/formationenergy", params=params, timeout=25)
         if not resp.ok:
             # Fall back to MongoDB if available
             cached = query_catalog_materials(database="oqmd", elements=el_list, limit=limit)
             if cached:
                 return cached
             raise HTTPException(
-                status_code=502,
+                status_code=503 if resp.status_code in (429, 503) else 502,
                 detail=f"OQMD API rejected the request (status {resp.status_code})."
             )
         payload = resp.json()
-    except Exception as e:
+    except requests.exceptions.RequestException as e:
         cached = query_catalog_materials(database="oqmd", elements=el_list, limit=limit)
         if cached:
             return cached
@@ -173,6 +182,9 @@ def explore_oqmd(
     raw_entries = payload.get("data", [])
     compiled_list = []
     for entry in raw_entries[:limit]:
+        if entry.get("sites") and entry.get("unit_cell") and entry.get("entry_id") is not None:
+            with _structure_lock:
+                _structures[str(entry["entry_id"])] = entry
         stability = entry.get("stability")
         compiled_list.append({
             "material_id": f"oqmd-{entry.get('entry_id')}",
@@ -200,16 +212,14 @@ def get_oqmd_structure(entry_id: str):
     """
     Fetches structural data for a single OQMD entry.
     """
-    params = {
-        "fields": "name,entry_id,spacegroup,sites,unit_cell",
-        "format": "json",
-    }
-    try:
-        resp = requests.get(f"{BASE_URL}/formationenergy/{entry_id}", params=params, timeout=15)
-        resp.raise_for_status()
-        return resp.json()
-    except requests.exceptions.RequestException as e:
-        raise HTTPException(status_code=502, detail=f"OQMD API request failed: {e}")
+    entry_id = entry_id.removeprefix("oqmd-")
+    if not entry_id.isdecimal():
+        raise HTTPException(422, "Invalid OQMD identifier.")
+    with _structure_lock:
+        entry = _structures.get(entry_id)
+    if entry is None:
+        raise HTTPException(404, "Structure unavailable. Refresh OQMD search with force_refresh=true.")
+    return {"data": [entry]}
 
 
 @router.get("/download/csv")
@@ -232,6 +242,7 @@ def download_csv_oqmd(
         max_formation_energy=max_formation_energy,
         is_stable=is_stable,
         limit=limit,
+        force_refresh=False,
     )
 
     output = io.StringIO()
@@ -243,7 +254,8 @@ def download_csv_oqmd(
         ],
     )
     writer.writeheader()
-    writer.writerows(data)
+    # Cached catalog rows also contain timestamps and internal fields.
+    writer.writerows({key: row.get(key) for key in writer.fieldnames} for row in data)
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),
@@ -254,7 +266,19 @@ def download_csv_oqmd(
 
 @router.get("/download/cif/{entry_id}")
 def download_cif_oqmd(entry_id: str):
-    raise HTTPException(
-        status_code=501,
-        detail="CIF export for OQMD not yet implemented.",
-    )
+    from pymatgen.core import Structure
+    doc = get_oqmd_structure(entry_id)["data"][0]
+    try:
+        atoms = []
+        positions = []
+        for site in doc["sites"]:
+            element, coordinates = site.split("@")
+            atoms.append(element.strip())
+            positions.append([float(x) for x in coordinates.replace(",", " ").split()])
+        if not atoms or any(len(site) != 3 for site in positions):
+            raise ValueError("Invalid site coordinates.")
+        structure = Structure(doc["unit_cell"], atoms, positions, coords_are_cartesian=False)
+    except (KeyError, TypeError, ValueError, IndexError) as error:
+        raise HTTPException(422, "Incomplete OQMD structure.") from error
+    return Response(structure.to(fmt="cif"), media_type="chemical/x-cif",
+                    headers={"Content-Disposition": 'attachment; filename="oqmd.cif"'})

@@ -65,6 +65,9 @@ CANDIDATE_REPO_DIRS = [
     BASE_DIR.parent / "CrystalFormer" / "CrystalFormer" / "crystalframer",
 ]
 
+if os.getenv("CRYSTALFORMER_WEIGHTS_DIR"):
+    CANDIDATE_WEIGHTS_DIRS.insert(0, Path(os.environ["CRYSTALFORMER_WEIGHTS_DIR"]).expanduser().resolve())
+
 if os.getenv("CRYSTALFORMER_REPO_DIR"):
     CANDIDATE_REPO_DIRS.insert(0, Path(os.environ["CRYSTALFORMER_REPO_DIR"]).expanduser().resolve())
 
@@ -198,10 +201,17 @@ class CrystalFormerService:
         prev_utils = sys.modules.pop("utils", None)
         try:
             from utils import Params
-            import models.latticeformer
-            Latticeformer = models.latticeformer.Latticeformer
+            # The upstream models directory is a namespace package. Bind it
+            # explicitly so installed packages named models cannot shadow it.
+            from types import ModuleType
+            package = ModuleType("models")
+            package.__path__ = [str(self.repo_dir / "models")]
+            sys.modules["models"] = package
+            from models.latticeformer import Latticeformer
         finally:
-            if prev_models is not None:
+            if prev_models is None:
+                sys.modules.pop("models", None)
+            else:
                 sys.modules["models"] = prev_models
             if prev_utils is not None:
                 sys.modules["utils"] = prev_utils

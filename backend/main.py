@@ -138,7 +138,7 @@ app.include_router(transport_router.router, prefix="/api/calculations", dependen
 
 @app.middleware("http")
 async def protect_cif_inference(request: Request, call_next):
-    if request.method == "POST" and request.url.path in {
+    if request.method == "POST" and request.url.path.rstrip("/") in {
         "/cif/api/generate", "/cif/api/doped-cif", "/cif/api/batch-process",
         "/cif/api/resolve-disambiguation",
     }:
@@ -149,6 +149,8 @@ async def protect_cif_inference(request: Request, call_next):
             await get_current_user(header[7:])
         except HTTPException as error:
             return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
+    if request.url.path.rstrip("/") == "/cif/api/auth/login":
+        return JSONResponse(status_code=410, content={"detail": "Use /api/auth/login."})
     return await call_next(request)
 
 
@@ -167,5 +169,5 @@ def read_root():
     return {
         "status": "online",
         "message": "Welcome to the IndianMaterialsAI Internal API",
-        "documentation": "/docs"
+        **({"documentation": app.docs_url} if app.docs_url else {})
     }

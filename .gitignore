@@ -47,3 +47,6 @@ cif_validation/03_reference_cod/
 cif_validation/06_logs/
 cif_validation/**/_cache/
 private_data/
+
+# Local Docker credentials
+.env.docker

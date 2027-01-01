@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
+from io import BytesIO
+from routes.transport_router import predict_conductivity
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from datetime import datetime
 from bson.objectid import ObjectId
 
@@ -67,15 +69,23 @@ def get_dashboard(current_user: dict = Depends(get_current_user)):
     }
 
 @router.post("/predict")
-def make_prediction(material_data: dict, current_user: dict = Depends(get_current_user)):
-    """Simulates a prediction and appends it to user's history."""
-    material_name = material_data.get("material", "Unknown Material")
-    
-    # Mocking inference output 
+async def make_prediction(material_data: dict, current_user: dict = Depends(get_current_user)):
+    """Record transport predictions only after successful CIF inference."""
+    cif = material_data.get("cif") or material_data.get("cif_string")
+    if not isinstance(cif, str) or not cif.strip():
+        raise HTTPException(422, "Provide CIF content in the cif field for ionic prediction.")
+    try:
+        temperature = float(material_data.get("temperature", 298.15))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Invalid temperature.")
+    if not 0 < temperature <= 10000:
+        raise HTTPException(422, "Invalid temperature.")
+    upload = UploadFile(file=BytesIO(cif.encode("utf-8")), filename="input.cif")
+    result = await predict_conductivity(file=upload, temperature=temperature)
     prediction = PredictionHistory(
-        material=material_name,
-        Ea=0.46,
-        conductivity=1.3e-3,
+        material=result["formula"],
+        Ea=result["ea"],
+        conductivity=result["conductivity"],
         timestamp=datetime.utcnow()
     )
     
