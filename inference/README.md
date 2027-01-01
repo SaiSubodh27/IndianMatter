@@ -78,6 +78,18 @@ Only download trusted artifacts. See README.md for deployment details.
 
 Use `python inference/download_models.py --profile chgnet` to download a single group, or repeat `--profile` for multiple groups. Use `--profile all` for every group. Only load trusted checkpoints, especially pickle files. CrystalFramer requires its matching upstream Latticeformer checkout and CUDA runtime.
 
+## IonCast v6, v7 and v8 status
+
+| Version | Purpose | Availability and deployment |
+|---|---|---|
+| v6 | OBLiEx-trained residual correction for the v5 conductivity stack | `ioncast/v6_corrector_model.pkl` is on the pinned Hugging Face revision and is downloaded with the default IonCast group. The predictor applies it when available. |
+| v7 | Formula-based conductivity model designed for transfer to unseen chemical families | The local research folder contains `corrector_v7.py` and `v7_out/corrector_v7.joblib`. The saved bundle contains the model, feature columns and a flag indicating whether a base prediction is required. It is absent from the pinned Hub inventory and is not connected to `/score`. |
+| v8 | Structure-based activation barrier model | The local research folder contains `final_models/v8_models/v8_ea_model.pkl` and `v8_features.json`. Training targets `min_barrier` in eV. Both files and the matching feature extractor are needed. It is absent from the pinned Hub inventory and is not connected to `/score`. |
+
+The local v7 report lists leave-one-family-out MAE of 2.612 for the selected ridge model and 2.551 for the mean baseline, in log10 conductivity units. This result does not establish improved transfer. The v8 training script uses numeric dataset columns, including properties that may be unavailable from a CIF alone. Verify feature provenance and held-out performance before deployment.
+
+The v7 and v8 artifacts are research files. To deploy them, first validate their input schemas, units, dependencies and independent benchmark results, then add tested inference adapters and publish approved artifacts to the Hub. The current downloader does not download either version.
+
 ## Environment variables
 
 Create a local, untracked file named `inference/.env.inference` with the following contents. Fill in the required values using your secret manager. `MONGO_URL` must point to the platform database and `SECRET_KEY` must match the issuing API. Never commit real credentials.
