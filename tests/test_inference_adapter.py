@@ -25,6 +25,8 @@ def submit(client, req_id="example"):
 
 def test_success_removes_inputs(client, tmp_path, monkeypatch):
     async def predict(**kwargs):
+        assert kwargs["current_user"]["_id"] == "test-user"
+        assert kwargs["bypass_cache"] is True
         return {"status": "success", "properties": {"density": {"value": 2.5, "status": "calculated"}}}
     monkeypatch.setattr(adapter, "predict_properties", predict)
     response = submit(client)

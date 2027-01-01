@@ -57,7 +57,8 @@ async def score(reqId: str = Form(...), file: UploadFile = File(...),
         (folder / "structure.cif").write_bytes(data)
         await file.seek(0)
         result = await predict_properties(file=file, properties=properties,
-                                          temperature=temperature, bypass_cache=True)
+                                          temperature=temperature, bypass_cache=True,
+                                          current_user=user)
         props = result.get("properties") or {}
         successful = bool(props) and result.get("status") == "success" and all(
             p.get("value") is not None and p.get("status") in ("calculated", "measured", "stored")

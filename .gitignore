@@ -50,3 +50,10 @@ private_data/
 
 # Local Docker credentials
 .env.docker
+
+# Inference artifacts and private request payloads
+inference/src/checkpoints/**
+!inference/src/checkpoints/**/
+!inference/src/checkpoints/**/.gitkeep
+inference/src/data/input/**
+!inference/src/data/input/.gitkeep

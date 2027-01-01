@@ -1,3 +1,5 @@
+[Inference deployment](inference/README.md)
+
 # IndianMaterialsAI (IndianMatter Platform)
 
 > **Next-Generation High-Throughput Materials Discovery & Quantum Property Screening Engine**  
@@ -53,7 +55,7 @@ flowchart TB
         API_LIB["materialsPredictionApi.ts / supabase.ts"]
     end
 
-    subgraph API_GATEWAY["Backend API Gateway (FastAPI + Uvicorn)"]
+    subgraph API_GATEWAY["Backend API Gateway (FastAPI + Gunicorn)"]
         AUTH["Auth Router (/api/auth)"]
         USER["User Router (/api/users)"]
         CALC["Calculations Router (/api/calculations)"]
@@ -488,7 +490,7 @@ cd "Final_ validation"
 
 5. **Start the FastAPI backend server:**
    ```bash
-   python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+   gunicorn main:app --worker-class uvicorn_worker.UvicornWorker --bind 0.0.0.0:8000 --workers 1
    ```
    *The interactive Swagger documentation will be available at `http://localhost:8000/docs`.*
 

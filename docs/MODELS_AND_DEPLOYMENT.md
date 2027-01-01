@@ -38,7 +38,7 @@ The [sample README](https://github.com/drugparadigm/sample-project) describes a 
 
 The adapter calls the existing property service and returns flat values with per-property statuses. Successful requests delete their temporary input directory. Failed, partial and estimated requests retain the CIF, input metadata and `error.json` under the private `INFERENCE_INPUT_DIR` account directory. Request IDs are validated and a unique suffix prevents collisions. Configure retention and access controls for this directory.
 
-The Docker Compose setup mounts local IonCast checkpoints read-only. Native model runtimes and additional checkpoints must be provisioned separately. The service uses FastAPI and Python 3.11 rather than the sample's Flask and Conda stack. No pretrained models are downloaded at request time by this adapter. Validate the complete container and consumer authentication in the deployment environment.
+The Docker Compose setup mounts local IonCast checkpoints read-only. Native model runtimes and additional checkpoints must be provisioned separately. The service uses FastAPI, Gunicorn and Python 3.11. See [inference deployment](../inference/README.md) for the image and pinned checkpoint inventory. No pretrained models are downloaded at request time by this adapter. Validate the complete container and consumer authentication in the deployment environment.
 
 ## Deployment plan
 
