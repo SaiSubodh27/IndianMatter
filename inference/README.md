@@ -206,3 +206,41 @@ curl -X POST http://localhost:5000/score \
 
 Use a valid account token issued by the platform. The score response contains flat values and per-property statuses. A partial or unavailable result is retained for investigation. Restrict access to the input volume and configure retention and backups. A successful structural calculation does not validate the scientific accuracy of model predictions.
 
+
+## How Checkpoints Work (Why Not in Git & 3 Setup Options)
+
+The model weights total several hundred MB, and `v5_base_models.pkl` alone is **104.6 MB**, which exceeds GitHub's 100 MB per-file limit without Git LFS. Because of this, `inference/src/checkpoints/` stores `.gitkeep` placeholders in Git, and all **44 checkpoint files** are hosted on Hugging Face at **`https://huggingface.co/SaiSubodh/indianmatter-models`**.
+
+### Exact Path Mapping (`inference/Dockerfile`)
+Running `python inference/download_models.py` populates:
+```text
+inference/src/checkpoints/
+├── ioncast/                <- IONCAST_MODELS_DIR (v5_*.pkl, v6_corrector_model.pkl, a_cols.pkl, base_cols.pkl)
+├── crystalformer/          <- CRYSTALFORMER_WEIGHTS_DIR (all 9 .ckpt files)
+├── chgnet/                 <- chgnet_model.pt
+├── m3gnet/                 <- model.json, model.pt, state.pt
+├── crystallm/              <- crystallm_v1_small/ckpt.pt
+├── prediction/             <- bfsy_pipeline.pkl
+└── ioncast_4models/        <- v6 + v8 research artifacts (--profile ioncast_research)
+```
+
+### Option 1 — Download Once on Host & Mount Read-Only (Recommended)
+```bash
+python -m pip install "huggingface-hub>=0.24"
+HF_HUB_DISABLE_XET=1 python inference/download_models.py --profile ioncast --profile crystalformer
+# or --profile all to include chgnet, m3gnet, crystallm, bfsy, and v8
+```
+Then mount read-only when starting the container:
+```bash
+docker run --gpus all -p 5000:5000 \
+  --env-file inference/.env.inference \
+  -v "$(pwd)/inference/src/checkpoints:/app/inference/src/checkpoints:ro" \
+  inference-image
+```
+Small Docker image, fast rebuilds, no re-downloading on restart, and resilient to Hugging Face downtime.
+
+### Option 2 — Auto-Download on First Container Boot
+Run `python inference/download_models.py --profile all` inside a startup entrypoint whenever `inference/src/checkpoints/ioncast/v5_base_models.pkl` is missing, paired with a persistent volume so weights download only once.
+
+### Option 3 — Bake Into Docker Image (Offline Deployments)
+Run `python inference/download_models.py --profile ioncast --profile crystalformer` during `docker build` (passing `HF_TOKEN` as a build secret if the repo is private). Produces a larger (1–2+ GB) self-contained image.
