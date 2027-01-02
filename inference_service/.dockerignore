@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+.env.*
+src/data/input/*
+!src/data/input/.gitkeep
+.git
+.gitignore
+*.ipynb
+tests/
+offline_training_and_research/
+frontend/
+docs/
